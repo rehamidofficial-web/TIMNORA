@@ -1,0 +1,302 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum WorkspaceRole {
+  OWNER
+  ADMIN
+  MEMBER
+  VIEWER
+}
+
+enum AgentStatus {
+  IDLE
+  WORKING
+  WAITING
+  COMPLETED
+  ERROR
+  OFFLINE
+}
+
+enum ConnectionType {
+  WEBHOOK
+  API
+}
+
+enum ConnectionStatus {
+  ACTIVE
+  REVOKED
+  DISABLED
+}
+
+enum ActivityStatus {
+  QUEUED
+  RUNNING
+  WAITING
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+enum TemplateVisibility {
+  PRIVATE
+  UNLISTED
+  PUBLIC
+}
+
+enum SubscriptionStatus {
+  TRIALING
+  ACTIVE
+  PAST_DUE
+  CANCELLED
+  EXPIRED
+}
+
+model User {
+  id              String            @id @default(uuid()) @db.Uuid
+  name            String            @db.VarChar(80)
+  email           String            @unique @db.VarChar(255)
+  passwordHash    String            @map("password_hash")
+  createdAt       DateTime          @default(now()) @map("created_at")
+  updatedAt       DateTime          @updatedAt @map("updated_at")
+  ownedWorkspaces Workspace[]       @relation("WorkspaceOwner")
+  memberships     WorkspaceMember[]
+  activityLogs    ActivityLog[]
+
+  @@map("users")
+}
+
+model Workspace {
+  id             String                 @id @default(uuid()) @db.Uuid
+  ownerId        String                 @db.Uuid @map("owner_id")
+  name           String                 @db.VarChar(100)
+  slug           String                 @unique @db.VarChar(120)
+  createdAt      DateTime               @default(now()) @map("created_at")
+  updatedAt      DateTime               @updatedAt @map("updated_at")
+  owner          User                   @relation("WorkspaceOwner", fields: [ownerId], references: [id], onDelete: Restrict)
+  members        WorkspaceMember[]
+  offices        Office[]
+  templates      OfficeTemplate[]
+  installations  TemplateInstallation[]
+  subscriptions Subscription[]
+  usageRecords   UsageRecord[]
+  activityLogs   ActivityLog[]
+
+  @@index([ownerId])
+  @@map("workspaces")
+}
+
+model WorkspaceMember {
+  id          String        @id @default(uuid()) @db.Uuid
+  workspaceId String        @db.Uuid @map("workspace_id")
+  userId      String        @db.Uuid @map("user_id")
+  role        WorkspaceRole @default(MEMBER)
+  joinedAt    DateTime      @default(now()) @map("joined_at")
+  workspace  Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user       User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, userId])
+  @@index([userId])
+  @@map("workspace_members")
+}
+
+model Office {
+  id           String      @id @default(uuid()) @db.Uuid
+  workspaceId  String      @db.Uuid @map("workspace_id")
+  name         String      @db.VarChar(100)
+  theme        String      @default("asli") @db.VarChar(40)
+  layoutConfig Json?       @map("layout_config")
+  createdAt    DateTime    @default(now()) @map("created_at")
+  updatedAt    DateTime    @updatedAt @map("updated_at")
+  workspace    Workspace   @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  rooms        OfficeRoom[]
+  agents       Agent[]
+
+  @@index([workspaceId])
+  @@map("offices")
+}
+
+model OfficeRoom {
+  id        String   @id @default(uuid()) @db.Uuid
+  officeId  String   @db.Uuid @map("office_id")
+  name      String   @db.VarChar(80)
+  roomType  String   @default("GENERAL") @map("room_type") @db.VarChar(40)
+  positionX Float    @default(0) @map("position_x")
+  positionY Float    @default(0) @map("position_y")
+  positionZ Float    @default(0) @map("position_z")
+  config    Json?
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+  office    Office   @relation(fields: [officeId], references: [id], onDelete: Cascade)
+  agents    Agent[]
+
+  @@index([officeId])
+  @@map("office_rooms")
+}
+
+model Agent {
+  id           String            @id @default(uuid()) @db.Uuid
+  officeId     String            @db.Uuid @map("office_id")
+  roomId       String?           @db.Uuid @map("room_id")
+  externalId   String?           @map("external_id") @db.VarChar(120)
+  name         String            @db.VarChar(80)
+  role         String            @db.VarChar(120)
+  description  String?           @db.VarChar(500)
+  status       AgentStatus       @default(IDLE)
+  avatarConfig Json?             @map("avatar_config")
+  lastSeenAt   DateTime?         @map("last_seen_at")
+  createdAt    DateTime          @default(now()) @map("created_at")
+  updatedAt    DateTime          @updatedAt @map("updated_at")
+  office       Office            @relation(fields: [officeId], references: [id], onDelete: Cascade)
+  room         OfficeRoom?       @relation(fields: [roomId], references: [id], onDelete: SetNull)
+  connections  AgentConnection[]
+  activities   AgentActivity[]
+  reports      AgentReport[]
+
+  @@index([officeId, status])
+  @@index([roomId])
+  @@map("agents")
+}
+
+model AgentConnection {
+  id                String           @id @default(uuid()) @db.Uuid
+  agentId           String           @db.Uuid @map("agent_id")
+  connectionType    ConnectionType   @default(WEBHOOK) @map("connection_type")
+  name              String           @default("Default connection") @db.VarChar(100)
+  externalAgentId   String?          @map("external_agent_id") @db.VarChar(120)
+  secretHash        String           @map("secret_hash") @db.VarChar(255)
+  tokenPrefix       String           @map("token_prefix") @db.VarChar(16)
+  status            ConnectionStatus @default(ACTIVE)
+  lastConnectedAt   DateTime?        @map("last_connected_at")
+  revokedAt         DateTime?        @map("revoked_at")
+  createdAt         DateTime         @default(now()) @map("created_at")
+  updatedAt         DateTime         @updatedAt @map("updated_at")
+  agent             Agent            @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  activities        AgentActivity[]
+
+  @@index([agentId, status])
+  @@map("agent_connections")
+}
+
+model AgentActivity {
+  id              String          @id @default(uuid()) @db.Uuid
+  agentId         String          @db.Uuid @map("agent_id")
+  connectionId    String?         @db.Uuid @map("connection_id")
+  externalEventId String?         @map("external_event_id") @db.VarChar(120)
+  activityType    String          @default("general") @map("activity_type") @db.VarChar(80)
+  title           String          @db.VarChar(160)
+  description     String?         @db.VarChar(2000)
+  status          ActivityStatus  @default(QUEUED)
+  startedAt       DateTime?       @map("started_at")
+  completedAt     DateTime?       @map("completed_at")
+  payload         Json?
+  createdAt       DateTime        @default(now()) @map("created_at")
+  agent           Agent           @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  connection      AgentConnection? @relation(fields: [connectionId], references: [id], onDelete: SetNull)
+
+  @@unique([connectionId, externalEventId])
+  @@index([agentId, createdAt])
+  @@index([status, createdAt])
+  @@map("agent_activities")
+}
+
+model AgentReport {
+  id           String   @id @default(uuid()) @db.Uuid
+  agentId      String   @db.Uuid @map("agent_id")
+  summary      String   @db.VarChar(4000)
+  pendingItems Json?    @map("pending_items")
+  urgentItems  Json?    @map("urgent_items")
+  metrics      Json?
+  reportDate   DateTime @default(now()) @map("report_date")
+  createdAt    DateTime @default(now()) @map("created_at")
+  agent        Agent    @relation(fields: [agentId], references: [id], onDelete: Cascade)
+
+  @@index([agentId, reportDate])
+  @@map("agent_reports")
+}
+
+model OfficeTemplate {
+  id                 String             @id @default(uuid()) @db.Uuid
+  creatorWorkspaceId String?            @db.Uuid @map("creator_workspace_id")
+  name               String             @db.VarChar(120)
+  description        String?            @db.VarChar(1000)
+  category           String             @db.VarChar(60)
+  configuration      Json
+  priceMinor         Int                @default(0) @map("price_minor")
+  currency           String             @default("IDR") @db.VarChar(3)
+  visibility         TemplateVisibility @default(PRIVATE)
+  version            Int                @default(1)
+  createdAt          DateTime           @default(now()) @map("created_at")
+  updatedAt          DateTime           @updatedAt @map("updated_at")
+  creatorWorkspace   Workspace?         @relation(fields: [creatorWorkspaceId], references: [id], onDelete: SetNull)
+  installations      TemplateInstallation[]
+
+  @@index([visibility, category])
+  @@map("office_templates")
+}
+
+model TemplateInstallation {
+  id            String        @id @default(uuid()) @db.Uuid
+  workspaceId   String        @db.Uuid @map("workspace_id")
+  templateId    String        @db.Uuid @map("template_id")
+  installedName String        @map("installed_name") @db.VarChar(120)
+  snapshot      Json
+  installedAt   DateTime      @default(now()) @map("installed_at")
+  workspace     Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  template      OfficeTemplate @relation(fields: [templateId], references: [id], onDelete: Restrict)
+
+  @@index([workspaceId, installedAt])
+  @@map("template_installations")
+}
+
+model Subscription {
+  id                String             @id @default(uuid()) @db.Uuid
+  workspaceId       String             @db.Uuid @map("workspace_id")
+  planCode          String             @db.VarChar(40) @map("plan_code")
+  status            SubscriptionStatus @default(TRIALING)
+  provider          String?            @db.VarChar(40)
+  providerReference String?            @map("provider_reference") @db.VarChar(180)
+  currentPeriodStart DateTime?          @map("current_period_start")
+  currentPeriodEnd   DateTime?          @map("current_period_end")
+  createdAt         DateTime           @default(now()) @map("created_at")
+  updatedAt         DateTime           @updatedAt @map("updated_at")
+  workspace         Workspace          @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, status])
+  @@index([provider, providerReference])
+  @@map("subscriptions")
+}
+
+model UsageRecord {
+  id          String    @id @default(uuid()) @db.Uuid
+  workspaceId String    @db.Uuid @map("workspace_id")
+  usageType   String    @map("usage_type") @db.VarChar(60)
+  quantity    Int       @default(1)
+  referenceId String?   @map("reference_id") @db.VarChar(120)
+  metadata    Json?
+  createdAt   DateTime  @default(now()) @map("created_at")
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, usageType, createdAt])
+  @@map("usage_records")
+}
+
+model ActivityLog {
+  id          String    @id @default(uuid()) @db.Uuid
+  workspaceId String    @db.Uuid @map("workspace_id")
+  actorUserId String?   @db.Uuid @map("actor_user_id")
+  eventType   String    @map("event_type") @db.VarChar(100)
+  description String?   @db.VarChar(1000)
+  metadata    Json?
+  createdAt   DateTime  @default(now()) @map("created_at")
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  actor       User?     @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([workspaceId, createdAt])
+  @@map("activity_logs")
+}

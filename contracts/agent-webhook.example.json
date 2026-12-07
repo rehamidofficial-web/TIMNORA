@@ -1,0 +1,22 @@
+{
+  "event_id": "evt_01JEXAMPLEUNIQUE",
+  "event_type": "agent.activity.updated",
+  "occurred_at": "2026-12-04T08:30:00.000Z",
+  "agent_external_id": "researcher-01",
+  "status": "WORKING",
+  "activity": {
+    "title": "Riset tren pasar",
+    "description": "Mengumpulkan dan merangkum informasi pasar.",
+    "activity_type": "research",
+    "started_at": "2026-12-04T08:25:00.000Z",
+    "completed_at": null
+  },
+  "report": {
+    "summary": "Sedang mengumpulkan sumber dan menyusun ringkasan.",
+    "pending_items": [],
+    "urgent_items": [],
+    "metrics": [
+      { "label": "Sumber diperiksa", "value": "5" }
+    ]
+  }
+}
