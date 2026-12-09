@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { createObserveModule } from '@nestjs/observe';
+import { AuthModule } from './auth/auth.module.js';
 import { HealthModule } from './health/health.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 
@@ -14,11 +15,23 @@ function validateEnv(config: Record<string, unknown>) {
       throw new Error('Konfigurasi PORT tidak valid: harus berupa angka bulat antara 1 dan 65535.');
     }
   }
+  const rawAuthSecret = typeof config.AUTH_SECRET === 'string' ? config.AUTH_SECRET.trim() : '';
+  if (!rawAuthSecret || rawAuthSecret === 'replace-with-a-long-random-secret' || rawAuthSecret.length < 32) {
+    throw new Error(
+      'Konfigurasi AUTH_SECRET tidak valid: wajib diisi minimal 32 karakter dan bukan nilai contoh.',
+    );
+  }
+
   return {
     ...config,
     NODE_ENV: typeof config.NODE_ENV === 'string' && config.NODE_ENV ? config.NODE_ENV : 'development',
     PORT: rawPort !== undefined && rawPort !== '' ? Number(rawPort) : 3000,
     APP_URL: typeof config.APP_URL === 'string' && config.APP_URL ? config.APP_URL : 'http://localhost:5173',
+    AUTH_SECRET: rawAuthSecret,
+    AUTH_TOKEN_TTL:
+      typeof config.AUTH_TOKEN_TTL === 'string' && config.AUTH_TOKEN_TTL.trim()
+        ? config.AUTH_TOKEN_TTL.trim()
+        : '15m',
   };
 }
 
@@ -35,6 +48,7 @@ function validateEnv(config: Record<string, unknown>) {
       serviceId: 'server',
     }),
     PrismaModule,
+    AuthModule,
     HealthModule,
   ],
 })
