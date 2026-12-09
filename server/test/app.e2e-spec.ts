@@ -32,10 +32,21 @@ interface FakeMembership {
   role: 'OWNER' | 'ADMIN' | 'MEMBER' | 'VIEWER';
 }
 
+interface FakeOffice {
+  id: string;
+  workspaceId: string;
+  name: string;
+  theme: string;
+  layoutConfig: unknown;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
 function createFakePrisma() {
   const users: FakeUser[] = [];
   const workspaces: FakeWorkspace[] = [];
   const memberships: FakeMembership[] = [];
+  const offices: FakeOffice[] = [];
 
   const client = {
     $connect: async () => undefined,
@@ -130,6 +141,11 @@ function createFakePrisma() {
             memberships.splice(i, 1);
           }
         }
+        for (let i = offices.length - 1; i >= 0; i -= 1) {
+          if (offices[i].workspaceId === where.id) {
+            offices.splice(i, 1);
+          }
+        }
         return removed;
       },
     },
@@ -183,18 +199,76 @@ function createFakePrisma() {
         return found;
       },
     },
+    office: {
+      create: async ({
+        data,
+      }: {
+        data: { workspaceId: string; name: string; theme?: string; layoutConfig?: unknown };
+      }) => {
+        const now = new Date();
+        const office: FakeOffice = {
+          id: randomUUID(),
+          workspaceId: data.workspaceId,
+          name: data.name,
+          theme: data.theme ?? 'asli',
+          layoutConfig: data.layoutConfig ?? null,
+          createdAt: now,
+          updatedAt: now,
+        };
+        offices.push(office);
+        return office;
+      },
+      findMany: async ({
+        where,
+        orderBy,
+      }: {
+        where: { workspaceId: string };
+        orderBy?: { createdAt?: 'asc' | 'desc' };
+      }) => {
+        const list = offices.filter((o) => o.workspaceId === where.workspaceId);
+        if (orderBy?.createdAt === 'desc') {
+          return [...list].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+        }
+        return list;
+      },
+      findFirst: async ({ where }: { where: { id: string; workspaceId: string } }) => {
+        return offices.find((o) => o.id === where.id && o.workspaceId === where.workspaceId) ?? null;
+      },
+      update: async ({
+        where,
+        data,
+      }: {
+        where: { id: string };
+        data: { name?: string; layoutConfig?: unknown };
+      }) => {
+        const office = offices.find((o) => o.id === where.id);
+        if (!office) throw new Error('Not found');
+        if (data.name !== undefined) office.name = data.name;
+        if (data.layoutConfig !== undefined) office.layoutConfig = data.layoutConfig;
+        office.updatedAt = new Date();
+        return office;
+      },
+      delete: async ({ where }: { where: { id: string } }) => {
+        const idx = offices.findIndex((o) => o.id === where.id);
+        if (idx === -1) throw new Error('Not found');
+        const [removed] = offices.splice(idx, 1);
+        return removed;
+      },
+    },
   };
 
-  return { client, memberships };
+  return { client, memberships, offices };
 }
 
 describe('App (e2e)', () => {
   let app: INestApplication<App>;
   let fakeMemberships: FakeMembership[];
+  let fakeOffices: FakeOffice[];
 
   beforeEach(async () => {
     const fake = createFakePrisma();
     fakeMemberships = fake.memberships;
+    fakeOffices = fake.offices;
 
     const moduleFixture: TestingModule = await Test.createTestingModule({
       imports: [AppModule],
@@ -500,5 +574,226 @@ describe('App (e2e)', () => {
       .get(`/api/v1/workspaces/${ws1.body.id}`)
       .set('Authorization', `Bearer ${userA.token}`)
       .expect(404);
+  }, 20000);
+
+  it('offices CRUD, RBAC, isolation, validation, and cascade delete', async () => {
+    const owner = await registerAndLogin('Owner', 'owner-office@example.com');
+    const admin = await registerAndLogin('Admin', 'admin-office@example.com');
+    const member = await registerAndLogin('Member', 'member-office@example.com');
+    const viewer = await registerAndLogin('Viewer', 'viewer-office@example.com');
+    const outsider = await registerAndLogin('Outsider', 'outsider-office@example.com');
+
+    const wsA = await request(app.getHttpServer())
+      .post('/api/v1/workspaces')
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ name: 'Workspace A' })
+      .expect(201);
+
+    const wsB = await request(app.getHttpServer())
+      .post('/api/v1/workspaces')
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ name: 'Workspace B' })
+      .expect(201);
+
+    fakeMemberships.push(
+      { id: randomUUID(), workspaceId: wsA.body.id, userId: admin.id, role: 'ADMIN' },
+      { id: randomUUID(), workspaceId: wsA.body.id, userId: member.id, role: 'MEMBER' },
+      { id: randomUUID(), workspaceId: wsA.body.id, userId: viewer.id, role: 'VIEWER' },
+    );
+
+    // Tanpa token -> 401
+    await request(app.getHttpServer())
+      .get(`/api/v1/workspaces/${wsA.body.id}/offices`)
+      .expect(401);
+
+    // ID bukan UUID -> 400
+    await request(app.getHttpServer())
+      .get('/api/v1/workspaces/bukan-uuid/offices')
+      .set('Authorization', `Bearer ${owner.token}`)
+      .expect(400);
+
+    await request(app.getHttpServer())
+      .get(`/api/v1/workspaces/${wsA.body.id}/offices/bukan-uuid`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .expect(400);
+
+    // OWNER membuat office -> 201
+    const office1 = await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${wsA.body.id}/offices`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ name: '  Kantor Pusat  ', layoutConfig: { grid: 10 } })
+      .expect(201);
+
+    expect(office1.body).toMatchObject({
+      workspaceId: wsA.body.id,
+      name: 'Kantor Pusat',
+      theme: 'asli',
+      layoutConfig: { grid: 10 },
+    });
+
+    // ADMIN boleh membuat office -> 201
+    const office2 = await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${wsA.body.id}/offices`)
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({ name: 'Kantor Cabang' })
+      .expect(201);
+
+    // Office di workspace B
+    await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${wsB.body.id}/offices`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ name: 'Kantor Workspace B' })
+      .expect(201);
+
+    // MEMBER dan VIEWER ditolak (403) pada aksi tulis
+    await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${wsA.body.id}/offices`)
+      .set('Authorization', `Bearer ${member.token}`)
+      .send({ name: 'Ditolak' })
+      .expect(403);
+
+    await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${wsA.body.id}/offices`)
+      .set('Authorization', `Bearer ${viewer.token}`)
+      .send({ name: 'Ditolak' })
+      .expect(403);
+
+    await request(app.getHttpServer())
+      .patch(`/api/v1/workspaces/${wsA.body.id}/offices/${office1.body.id}`)
+      .set('Authorization', `Bearer ${member.token}`)
+      .send({ name: 'Ditolak' })
+      .expect(403);
+
+    await request(app.getHttpServer())
+      .delete(`/api/v1/workspaces/${wsA.body.id}/offices/${office1.body.id}`)
+      .set('Authorization', `Bearer ${viewer.token}`)
+      .expect(403);
+
+    // Daftar hanya berisi office di workspace A, urut terbaru
+    const listRes = await request(app.getHttpServer())
+      .get(`/api/v1/workspaces/${wsA.body.id}/offices`)
+      .set('Authorization', `Bearer ${viewer.token}`)
+      .expect(200);
+
+    expect(listRes.body).toHaveLength(2);
+    expect(listRes.body[0].id).toBe(office2.body.id);
+    expect(listRes.body[1].id).toBe(office1.body.id);
+
+    // Detail oleh anggota -> 200
+    await request(app.getHttpServer())
+      .get(`/api/v1/workspaces/${wsA.body.id}/offices/${office1.body.id}`)
+      .set('Authorization', `Bearer ${member.token}`)
+      .expect(200);
+
+    // Outsider mendapat 404 di semua endpoint
+    await request(app.getHttpServer())
+      .get(`/api/v1/workspaces/${wsA.body.id}/offices`)
+      .set('Authorization', `Bearer ${outsider.token}`)
+      .expect(404);
+
+    await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${wsA.body.id}/offices`)
+      .set('Authorization', `Bearer ${outsider.token}`)
+      .send({ name: 'Outsider' })
+      .expect(404);
+
+    await request(app.getHttpServer())
+      .get(`/api/v1/workspaces/${wsA.body.id}/offices/${office1.body.id}`)
+      .set('Authorization', `Bearer ${outsider.token}`)
+      .expect(404);
+
+    await request(app.getHttpServer())
+      .patch(`/api/v1/workspaces/${wsA.body.id}/offices/${office1.body.id}`)
+      .set('Authorization', `Bearer ${outsider.token}`)
+      .send({ name: 'Outsider' })
+      .expect(404);
+
+    await request(app.getHttpServer())
+      .delete(`/api/v1/workspaces/${wsA.body.id}/offices/${office1.body.id}`)
+      .set('Authorization', `Bearer ${outsider.token}`)
+      .expect(404);
+
+    // Office dari workspace A tidak bisa diakses lewat workspaceId B -> 404
+    await request(app.getHttpServer())
+      .get(`/api/v1/workspaces/${wsB.body.id}/offices/${office1.body.id}`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .expect(404);
+
+    await request(app.getHttpServer())
+      .patch(`/api/v1/workspaces/${wsB.body.id}/offices/${office1.body.id}`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ name: 'Cross' })
+      .expect(404);
+
+    await request(app.getHttpServer())
+      .delete(`/api/v1/workspaces/${wsB.body.id}/offices/${office1.body.id}`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .expect(404);
+
+    // Validasi body: nama kosong / terlalu panjang / layoutConfig bukan objek / terlalu besar / field asing -> 400
+    await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${wsA.body.id}/offices`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ name: '   ' })
+      .expect(400);
+
+    await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${wsA.body.id}/offices`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ name: 'a'.repeat(101) })
+      .expect(400);
+
+    await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${wsA.body.id}/offices`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ name: 'Valid', layoutConfig: [1, 2, 3] })
+      .expect(400);
+
+    await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${wsA.body.id}/offices`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ name: 'Valid', layoutConfig: { big: 'x'.repeat(21 * 1024) } })
+      .expect(400);
+
+    await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${wsA.body.id}/offices`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ name: 'Valid', workspaceId: wsB.body.id })
+      .expect(400);
+
+    // PATCH kosong -> 400
+    await request(app.getHttpServer())
+      .patch(`/api/v1/workspaces/${wsA.body.id}/offices/${office1.body.id}`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({})
+      .expect(400);
+
+    // PATCH sukses -> 200
+    const patched = await request(app.getHttpServer())
+      .patch(`/api/v1/workspaces/${wsA.body.id}/offices/${office1.body.id}`)
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({ name: 'Kantor Pusat Baru', layoutConfig: { grid: 20 } })
+      .expect(200);
+    expect(patched.body.name).toBe('Kantor Pusat Baru');
+    expect(patched.body.layoutConfig).toEqual({ grid: 20 });
+
+    // DELETE sukses -> 204, lalu GET -> 404
+    await request(app.getHttpServer())
+      .delete(`/api/v1/workspaces/${wsA.body.id}/offices/${office1.body.id}`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .expect(204);
+
+    await request(app.getHttpServer())
+      .get(`/api/v1/workspaces/${wsA.body.id}/offices/${office1.body.id}`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .expect(404);
+
+    // onDelete: Cascade — menghapus workspace ikut menghapus office
+    expect(fakeOffices.some((o) => o.workspaceId === wsA.body.id)).toBe(true);
+    await request(app.getHttpServer())
+      .delete(`/api/v1/workspaces/${wsA.body.id}`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .expect(204);
+    expect(fakeOffices.some((o) => o.workspaceId === wsA.body.id)).toBe(false);
   }, 20000);
 });

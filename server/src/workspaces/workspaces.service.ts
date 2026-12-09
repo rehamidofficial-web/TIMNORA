@@ -8,6 +8,7 @@ import {
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CreateWorkspaceDto } from './dto/create-workspace.dto.js';
 import { UpdateWorkspaceDto } from './dto/update-workspace.dto.js';
+import { assertWorkspaceMember } from './workspace-access.js';
 
 const MAX_SLUG_LENGTH = 120;
 const MAX_SLUG_ATTEMPTS = 5;
@@ -138,22 +139,10 @@ export class WorkspacesService {
   }
 
   async update(userId: string, workspaceId: string, dto: UpdateWorkspaceDto) {
-    const membership = await this.prisma.workspaceMember.findUnique({
-      where: {
-        workspaceId_userId: {
-          workspaceId,
-          userId,
-        },
-      },
-    });
-
-    if (!membership) {
-      throw new NotFoundException('Workspace tidak ditemukan');
-    }
-
-    if (membership.role !== 'OWNER' && membership.role !== 'ADMIN') {
-      throw new ForbiddenException('Anda tidak memiliki izin untuk mengubah workspace ini');
-    }
+    const membership = await assertWorkspaceMember(this.prisma, workspaceId, userId, [
+      'OWNER',
+      'ADMIN',
+    ]);
 
     const updated = await this.prisma.workspace.update({
       where: { id: workspaceId },

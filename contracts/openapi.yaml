@@ -214,9 +214,27 @@ paths:
         - in: path
           name: workspaceId
           required: true
-          schema: { type: string }
+          schema: { type: string, format: uuid }
       responses:
-        '200': { description: Daftar kantor }
+        '200':
+          description: Daftar kantor
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    id: { type: string, format: uuid }
+                    workspaceId: { type: string, format: uuid }
+                    name: { type: string }
+                    theme: { type: string }
+                    layoutConfig: { type: object, nullable: true }
+                    createdAt: { type: string, format: date-time }
+                    updatedAt: { type: string, format: date-time }
+        '400': { description: ID workspace bukan UUID }
+        '401': { description: Token tidak valid atau tidak ditemukan }
+        '404': { description: Workspace tidak ditemukan }
     post:
       summary: Membuat kantor
       security: [{ bearerAuth: [] }]
@@ -224,7 +242,7 @@ paths:
         - in: path
           name: workspaceId
           required: true
-          schema: { type: string }
+          schema: { type: string, format: uuid }
       requestBody:
         required: true
         content:
@@ -232,11 +250,119 @@ paths:
             schema:
               type: object
               required: [name]
+              additionalProperties: false
               properties:
-                name: { type: string, maxLength: 100 }
-                theme: { type: string, maxLength: 40 }
+                name: { type: string, minLength: 1, maxLength: 100 }
+                layoutConfig: { type: object }
       responses:
-        '201': { description: Kantor dibuat }
+        '201':
+          description: Kantor dibuat
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id: { type: string, format: uuid }
+                  workspaceId: { type: string, format: uuid }
+                  name: { type: string }
+                  theme: { type: string }
+                  layoutConfig: { type: object, nullable: true }
+                  createdAt: { type: string, format: date-time }
+                  updatedAt: { type: string, format: date-time }
+        '400': { description: Input tidak valid atau ID workspace bukan UUID }
+        '401': { description: Token tidak valid atau tidak ditemukan }
+        '403': { description: Hanya OWNER atau ADMIN yang dapat membuat kantor }
+        '404': { description: Workspace tidak ditemukan }
+  /workspaces/{workspaceId}/offices/{officeId}:
+    get:
+      summary: Detail kantor
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: path
+          name: workspaceId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: path
+          name: officeId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Detail kantor
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id: { type: string, format: uuid }
+                  workspaceId: { type: string, format: uuid }
+                  name: { type: string }
+                  theme: { type: string }
+                  layoutConfig: { type: object, nullable: true }
+                  createdAt: { type: string, format: date-time }
+                  updatedAt: { type: string, format: date-time }
+        '400': { description: ID bukan UUID }
+        '401': { description: Token tidak valid atau tidak ditemukan }
+        '404': { description: Workspace atau kantor tidak ditemukan }
+    patch:
+      summary: Ubah kantor
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: path
+          name: workspaceId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: path
+          name: officeId
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                name: { type: string, minLength: 1, maxLength: 100 }
+                layoutConfig: { type: object }
+      responses:
+        '200':
+          description: Kantor diperbarui
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id: { type: string, format: uuid }
+                  workspaceId: { type: string, format: uuid }
+                  name: { type: string }
+                  theme: { type: string }
+                  layoutConfig: { type: object, nullable: true }
+                  createdAt: { type: string, format: date-time }
+                  updatedAt: { type: string, format: date-time }
+        '400': { description: Input tidak valid, kosong, atau ID bukan UUID }
+        '401': { description: Token tidak valid atau tidak ditemukan }
+        '403': { description: Hanya OWNER atau ADMIN yang dapat mengubah kantor }
+        '404': { description: Workspace atau kantor tidak ditemukan }
+    delete:
+      summary: Hapus kantor
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: path
+          name: workspaceId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: path
+          name: officeId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '204': { description: Kantor dihapus }
+        '400': { description: ID bukan UUID }
+        '401': { description: Token tidak valid atau tidak ditemukan }
+        '403': { description: Hanya OWNER atau ADMIN yang dapat menghapus kantor }
+        '404': { description: Workspace atau kantor tidak ditemukan }
   /workspaces/{workspaceId}/agents:
     get:
       summary: Daftar agen
