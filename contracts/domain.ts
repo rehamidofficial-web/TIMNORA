@@ -108,3 +108,12 @@ export interface AgentReportDto {
   reportDate: string;
   createdAt: string;
 }
+
+export interface WorkspaceDto {
+  id: string;
+  name: string;
+  slug: string;
+  role: WorkspaceRole;
+  createdAt: string;
+  updatedAt: string;
+}

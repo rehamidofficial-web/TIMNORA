@@ -4,6 +4,7 @@ import { createObserveModule } from '@nestjs/observe';
 import { AuthModule } from './auth/auth.module.js';
 import { HealthModule } from './health/health.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
+import { WorkspacesModule } from './workspaces/workspaces.module.js';
 
 export const { ObserveModule, ObserveInstrument } = createObserveModule();
 
@@ -49,6 +50,7 @@ function validateEnv(config: Record<string, unknown>) {
     }),
     PrismaModule,
     AuthModule,
+    WorkspacesModule,
     HealthModule,
   ],
 })
