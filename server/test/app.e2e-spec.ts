@@ -42,11 +42,25 @@ interface FakeOffice {
   updatedAt: Date;
 }
 
+interface FakeOfficeRoom {
+  id: string;
+  officeId: string;
+  name: string;
+  roomType: string;
+  positionX: number;
+  positionY: number;
+  positionZ: number;
+  config: unknown;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
 function createFakePrisma() {
   const users: FakeUser[] = [];
   const workspaces: FakeWorkspace[] = [];
   const memberships: FakeMembership[] = [];
   const offices: FakeOffice[] = [];
+  const rooms: FakeOfficeRoom[] = [];
 
   const client = {
     $connect: async () => undefined,
@@ -252,23 +266,126 @@ function createFakePrisma() {
         const idx = offices.findIndex((o) => o.id === where.id);
         if (idx === -1) throw new Error('Not found');
         const [removed] = offices.splice(idx, 1);
+        for (let i = rooms.length - 1; i >= 0; i--) {
+          if (rooms[i].officeId === removed.id) rooms.splice(i, 1);
+        }
+        return removed;
+      },
+    },
+    officeRoom: {
+      create: async ({
+        data,
+      }: {
+        data: {
+          officeId: string;
+          name: string;
+          roomType?: string;
+          positionX?: number;
+          positionY?: number;
+          positionZ?: number;
+          config?: unknown;
+        };
+      }) => {
+        const now = new Date();
+        const room: FakeOfficeRoom = {
+          id: randomUUID(),
+          officeId: data.officeId,
+          name: data.name,
+          roomType: data.roomType ?? 'GENERAL',
+          positionX: data.positionX ?? 0,
+          positionY: data.positionY ?? 0,
+          positionZ: data.positionZ ?? 0,
+          config: data.config ?? null,
+          createdAt: now,
+          updatedAt: now,
+        };
+        rooms.push(room);
+        return room;
+      },
+      findMany: async ({
+        where,
+        orderBy,
+      }: {
+        where: { officeId: string; office?: { workspaceId: string } };
+        orderBy?: { createdAt: 'asc' | 'desc' };
+      }) => {
+        const filtered = rooms.filter((r) => {
+          if (r.officeId !== where.officeId) return false;
+          if (where.office?.workspaceId) {
+            const office = offices.find((o) => o.id === r.officeId);
+            if (!office || office.workspaceId !== where.office.workspaceId) return false;
+          }
+          return true;
+        });
+        if (orderBy?.createdAt === 'desc') {
+          return [...filtered].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+        }
+        return filtered;
+      },
+      findFirst: async ({
+        where,
+      }: {
+        where: { id: string; officeId: string; office?: { workspaceId: string } };
+      }) => {
+        return (
+          rooms.find((r) => {
+            if (r.id !== where.id || r.officeId !== where.officeId) return false;
+            if (where.office?.workspaceId) {
+              const office = offices.find((o) => o.id === r.officeId);
+              if (!office || office.workspaceId !== where.office.workspaceId) return false;
+            }
+            return true;
+          }) ?? null
+        );
+      },
+      update: async ({
+        where,
+        data,
+      }: {
+        where: { id: string };
+        data: {
+          name?: string;
+          roomType?: string;
+          positionX?: number;
+          positionY?: number;
+          positionZ?: number;
+          config?: unknown;
+        };
+      }) => {
+        const room = rooms.find((r) => r.id === where.id);
+        if (!room) throw new Error('Not found');
+        if (data.name !== undefined) room.name = data.name;
+        if (data.roomType !== undefined) room.roomType = data.roomType;
+        if (data.positionX !== undefined) room.positionX = data.positionX;
+        if (data.positionY !== undefined) room.positionY = data.positionY;
+        if (data.positionZ !== undefined) room.positionZ = data.positionZ;
+        if (data.config !== undefined) room.config = data.config;
+        room.updatedAt = new Date();
+        return room;
+      },
+      delete: async ({ where }: { where: { id: string } }) => {
+        const idx = rooms.findIndex((r) => r.id === where.id);
+        if (idx === -1) throw new Error('Not found');
+        const [removed] = rooms.splice(idx, 1);
         return removed;
       },
     },
   };
 
-  return { client, memberships, offices };
+  return { client, memberships, offices, rooms };
 }
 
 describe('App (e2e)', () => {
   let app: INestApplication<App>;
   let fakeMemberships: FakeMembership[];
   let fakeOffices: FakeOffice[];
+  let fakeRooms: FakeOfficeRoom[];
 
   beforeEach(async () => {
     const fake = createFakePrisma();
     fakeMemberships = fake.memberships;
     fakeOffices = fake.offices;
+    fakeRooms = fake.rooms;
 
     const moduleFixture: TestingModule = await Test.createTestingModule({
       imports: [AppModule],
@@ -795,5 +912,226 @@ describe('App (e2e)', () => {
       .set('Authorization', `Bearer ${owner.token}`)
       .expect(204);
     expect(fakeOffices.some((o) => o.workspaceId === wsA.body.id)).toBe(false);
+  }, 20000);
+
+  it('menangani Room CRUD dan isolasi antar office, workspace, serta pengguna', async () => {
+    const owner = await registerAndLogin('Owner Room', 'room-owner@example.com');
+    const admin = await registerAndLogin('Admin Room', 'room-admin@example.com');
+    const member = await registerAndLogin('Member Room', 'room-member@example.com');
+    const viewer = await registerAndLogin('Viewer Room', 'room-viewer@example.com');
+    const outsider = await registerAndLogin('Outsider Room', 'room-outsider@example.com');
+
+    const wsA = await request(app.getHttpServer())
+      .post('/api/v1/workspaces')
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ name: 'Workspace A' })
+      .expect(201);
+
+    const wsB = await request(app.getHttpServer())
+      .post('/api/v1/workspaces')
+      .set('Authorization', `Bearer ${outsider.token}`)
+      .send({ name: 'Workspace B' })
+      .expect(201);
+
+    fakeMemberships.push(
+      { id: randomUUID(), workspaceId: wsA.body.id, userId: admin.id, role: 'ADMIN' },
+      { id: randomUUID(), workspaceId: wsA.body.id, userId: member.id, role: 'MEMBER' },
+      { id: randomUUID(), workspaceId: wsA.body.id, userId: viewer.id, role: 'VIEWER' },
+    );
+
+    const officeA1 = await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${wsA.body.id}/offices`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ name: 'Office A1' })
+      .expect(201);
+
+    const officeA2 = await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${wsA.body.id}/offices`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ name: 'Office A2' })
+      .expect(201);
+
+    const officeB1 = await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${wsB.body.id}/offices`)
+      .set('Authorization', `Bearer ${outsider.token}`)
+      .send({ name: 'Office B1' })
+      .expect(201);
+
+    // Tanpa token -> 401
+    await request(app.getHttpServer())
+      .get(`/api/v1/workspaces/${wsA.body.id}/offices/${officeA1.body.id}/rooms`)
+      .expect(401);
+
+    // ID bukan UUID -> 400
+    await request(app.getHttpServer())
+      .get(`/api/v1/workspaces/not-a-uuid/offices/${officeA1.body.id}/rooms`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .expect(400);
+    await request(app.getHttpServer())
+      .get(`/api/v1/workspaces/${wsA.body.id}/offices/not-a-uuid/rooms`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .expect(400);
+    await request(app.getHttpServer())
+      .get(`/api/v1/workspaces/${wsA.body.id}/offices/${officeA1.body.id}/rooms/not-a-uuid`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .expect(400);
+
+    // OWNER dan ADMIN boleh membuat room (201)
+    const room1 = await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${wsA.body.id}/offices/${officeA1.body.id}/rooms`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({
+        name: '  Engineering Room  ',
+        roomType: 'DEV',
+        positionX: 10,
+        positionY: 0,
+        positionZ: 5,
+        config: { color: '#3366ff' },
+      })
+      .expect(201);
+
+    expect(room1.body.name).toBe('Engineering Room');
+    expect(room1.body.officeId).toBe(officeA1.body.id);
+    expect(room1.body.roomType).toBe('DEV');
+    expect(room1.body.positionX).toBe(10);
+    expect(room1.body.config).toEqual({ color: '#3366ff' });
+
+    const room2 = await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${wsA.body.id}/offices/${officeA1.body.id}/rooms`)
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({ name: 'Design Room' })
+      .expect(201);
+
+    const roomOtherOffice = await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${wsA.body.id}/offices/${officeA2.body.id}/rooms`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ name: 'Room di Office A2' })
+      .expect(201);
+
+    // MEMBER dan VIEWER ditolak (403) pada aksi tulis
+    await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${wsA.body.id}/offices/${officeA1.body.id}/rooms`)
+      .set('Authorization', `Bearer ${member.token}`)
+      .send({ name: 'Ditolak Member' })
+      .expect(403);
+
+    await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${wsA.body.id}/offices/${officeA1.body.id}/rooms`)
+      .set('Authorization', `Bearer ${viewer.token}`)
+      .send({ name: 'Ditolak Viewer' })
+      .expect(403);
+
+    // Validasi input: nama kosong, terlalu panjang, config bukan objek, config > 20KB, field asing -> 400
+    await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${wsA.body.id}/offices/${officeA1.body.id}/rooms`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ name: '   ' })
+      .expect(400);
+
+    await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${wsA.body.id}/offices/${officeA1.body.id}/rooms`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ name: 'x'.repeat(81) })
+      .expect(400);
+
+    await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${wsA.body.id}/offices/${officeA1.body.id}/rooms`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ name: 'Bad Config Array', config: ['invalid'] })
+      .expect(400);
+
+    await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${wsA.body.id}/offices/${officeA1.body.id}/rooms`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ name: 'Big Config', config: { blob: 'a'.repeat(21 * 1024) } })
+      .expect(400);
+
+    await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${wsA.body.id}/offices/${officeA1.body.id}/rooms`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ name: 'Foreign Field', officeId: officeA2.body.id })
+      .expect(400);
+
+    // Daftar hanya berisi room di office itu (semua anggota boleh)
+    const listRes = await request(app.getHttpServer())
+      .get(`/api/v1/workspaces/${wsA.body.id}/offices/${officeA1.body.id}/rooms`)
+      .set('Authorization', `Bearer ${viewer.token}`)
+      .expect(200);
+
+    expect(listRes.body).toHaveLength(2);
+    const listedIds = listRes.body.map((r: { id: string }) => r.id);
+    expect(listedIds).toContain(room1.body.id);
+    expect(listedIds).toContain(room2.body.id);
+    expect(listedIds).not.toContain(roomOtherOffice.body.id);
+
+    // Bukan anggota mendapat 404 di semua endpoint
+    await request(app.getHttpServer())
+      .get(`/api/v1/workspaces/${wsA.body.id}/offices/${officeA1.body.id}/rooms`)
+      .set('Authorization', `Bearer ${outsider.token}`)
+      .expect(404);
+    await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${wsA.body.id}/offices/${officeA1.body.id}/rooms`)
+      .set('Authorization', `Bearer ${outsider.token}`)
+      .send({ name: 'Outsider' })
+      .expect(404);
+    await request(app.getHttpServer())
+      .get(`/api/v1/workspaces/${wsA.body.id}/offices/${officeA1.body.id}/rooms/${room1.body.id}`)
+      .set('Authorization', `Bearer ${outsider.token}`)
+      .expect(404);
+    await request(app.getHttpServer())
+      .patch(`/api/v1/workspaces/${wsA.body.id}/offices/${officeA1.body.id}/rooms/${room1.body.id}`)
+      .set('Authorization', `Bearer ${outsider.token}`)
+      .send({ name: 'Outsider' })
+      .expect(404);
+    await request(app.getHttpServer())
+      .delete(`/api/v1/workspaces/${wsA.body.id}/offices/${officeA1.body.id}/rooms/${room1.body.id}`)
+      .set('Authorization', `Bearer ${outsider.token}`)
+      .expect(404);
+
+    // Room dari office A tidak bisa diakses lewat office A2 (404)
+    await request(app.getHttpServer())
+      .get(`/api/v1/workspaces/${wsA.body.id}/offices/${officeA2.body.id}/rooms/${room1.body.id}`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .expect(404);
+
+    // Office dari workspace B tidak bisa dipakai lewat workspaceId A (404)
+    await request(app.getHttpServer())
+      .get(`/api/v1/workspaces/${wsA.body.id}/offices/${officeB1.body.id}/rooms`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .expect(404);
+
+    // PATCH kosong -> 400, PATCH sukses -> 200
+    await request(app.getHttpServer())
+      .patch(`/api/v1/workspaces/${wsA.body.id}/offices/${officeA1.body.id}/rooms/${room1.body.id}`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({})
+      .expect(400);
+
+    const updated = await request(app.getHttpServer())
+      .patch(`/api/v1/workspaces/${wsA.body.id}/offices/${officeA1.body.id}/rooms/${room1.body.id}`)
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({ name: 'Engineering Updated', positionZ: 12 })
+      .expect(200);
+    expect(updated.body.name).toBe('Engineering Updated');
+    expect(updated.body.positionZ).toBe(12);
+
+    // DELETE sukses -> 204, lalu GET -> 404
+    await request(app.getHttpServer())
+      .delete(`/api/v1/workspaces/${wsA.body.id}/offices/${officeA1.body.id}/rooms/${room1.body.id}`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .expect(204);
+
+    await request(app.getHttpServer())
+      .get(`/api/v1/workspaces/${wsA.body.id}/offices/${officeA1.body.id}/rooms/${room1.body.id}`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .expect(404);
+
+    // onDelete: Cascade — menghapus office ikut menghapus room
+    expect(fakeRooms.some((r) => r.officeId === officeA1.body.id)).toBe(true);
+    await request(app.getHttpServer())
+      .delete(`/api/v1/workspaces/${wsA.body.id}/offices/${officeA1.body.id}`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .expect(204);
+    expect(fakeRooms.some((r) => r.officeId === officeA1.body.id)).toBe(false);
   }, 20000);
 });

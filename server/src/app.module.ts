@@ -5,6 +5,7 @@ import { AuthModule } from './auth/auth.module.js';
 import { HealthModule } from './health/health.module.js';
 import { OfficesModule } from './offices/offices.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
+import { RoomsModule } from './rooms/rooms.module.js';
 import { WorkspacesModule } from './workspaces/workspaces.module.js';
 
 export const { ObserveModule, ObserveInstrument } = createObserveModule();
@@ -53,6 +54,7 @@ function validateEnv(config: Record<string, unknown>) {
     AuthModule,
     WorkspacesModule,
     OfficesModule,
+    RoomsModule,
     HealthModule,
   ],
 })
