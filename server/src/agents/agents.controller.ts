@@ -14,17 +14,20 @@ import {
 } from '@nestjs/common';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import { type AuthenticatedUser, JwtAuthGuard } from '../auth/jwt-auth.guard.js';
+import { WorkspaceMemberGuard } from '../workspaces/workspace-member.guard.js';
+import { WorkspaceRoles } from '../workspaces/workspace-roles.decorator.js';
 import { AgentsService } from './agents.service.js';
 import { CreateAgentDto } from './dto/create-agent.dto.js';
 import { ListAgentsQueryDto } from './dto/list-agents-query.dto.js';
 import { UpdateAgentDto } from './dto/update-agent.dto.js';
 
 @Controller('workspaces/:workspaceId/agents')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, WorkspaceMemberGuard)
 export class AgentsController {
   constructor(private readonly agentsService: AgentsService) {}
 
   @Post()
+  @WorkspaceRoles('OWNER', 'ADMIN')
   create(
     @CurrentUser() user: AuthenticatedUser,
     @Param('workspaceId', ParseUUIDPipe) workspaceId: string,
@@ -52,6 +55,7 @@ export class AgentsController {
   }
 
   @Patch(':agentId')
+  @WorkspaceRoles('OWNER', 'ADMIN')
   update(
     @CurrentUser() user: AuthenticatedUser,
     @Param('workspaceId', ParseUUIDPipe) workspaceId: string,
@@ -62,6 +66,7 @@ export class AgentsController {
   }
 
   @Delete(':agentId')
+  @WorkspaceRoles('OWNER', 'ADMIN')
   @HttpCode(HttpStatus.NO_CONTENT)
   remove(
     @CurrentUser() user: AuthenticatedUser,

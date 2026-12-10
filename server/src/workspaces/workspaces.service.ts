@@ -138,12 +138,7 @@ export class WorkspacesService {
     };
   }
 
-  async update(userId: string, workspaceId: string, dto: UpdateWorkspaceDto) {
-    const membership = await assertWorkspaceMember(this.prisma, workspaceId, userId, [
-      'OWNER',
-      'ADMIN',
-    ]);
-
+  async update(userId: string, workspaceId: string, dto: UpdateWorkspaceDto, role?: string) {
     const updated = await this.prisma.workspace.update({
       where: { id: workspaceId },
       data: { name: dto.name },
@@ -153,30 +148,13 @@ export class WorkspacesService {
       id: updated.id,
       name: updated.name,
       slug: updated.slug,
-      role: membership.role,
+      role,
       createdAt: updated.createdAt,
       updatedAt: updated.updatedAt,
     };
   }
 
-  async remove(userId: string, workspaceId: string): Promise<void> {
-    const membership = await this.prisma.workspaceMember.findUnique({
-      where: {
-        workspaceId_userId: {
-          workspaceId,
-          userId,
-        },
-      },
-    });
-
-    if (!membership) {
-      throw new NotFoundException('Workspace tidak ditemukan');
-    }
-
-    if (membership.role !== 'OWNER') {
-      throw new ForbiddenException('Hanya pemilik workspace yang dapat menghapus workspace');
-    }
-
+  async remove(_userId: string, workspaceId: string): Promise<void> {
     await this.prisma.workspace.delete({
       where: { id: workspaceId },
     });

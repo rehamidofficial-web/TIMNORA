@@ -1,6 +1,5 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { assertWorkspaceMember } from '../workspaces/workspace-access.js';
 import { CreateOfficeDto } from './dto/create-office.dto.js';
 import { UpdateOfficeDto } from './dto/update-office.dto.js';
 
@@ -9,8 +8,6 @@ export class OfficesService {
   constructor(private readonly prisma: PrismaService) {}
 
   async create(userId: string, workspaceId: string, dto: CreateOfficeDto) {
-    await assertWorkspaceMember(this.prisma, workspaceId, userId, ['OWNER', 'ADMIN']);
-
     const office = await this.prisma.office.create({
       data: {
         workspaceId,
@@ -25,8 +22,6 @@ export class OfficesService {
   }
 
   async findAll(userId: string, workspaceId: string) {
-    await assertWorkspaceMember(this.prisma, workspaceId, userId);
-
     const offices = await this.prisma.office.findMany({
       where: { workspaceId },
       orderBy: { createdAt: 'desc' },
@@ -36,8 +31,6 @@ export class OfficesService {
   }
 
   async findOne(userId: string, workspaceId: string, officeId: string) {
-    await assertWorkspaceMember(this.prisma, workspaceId, userId);
-
     const office = await this.prisma.office.findFirst({
       where: {
         id: officeId,
@@ -53,8 +46,6 @@ export class OfficesService {
   }
 
   async update(userId: string, workspaceId: string, officeId: string, dto: UpdateOfficeDto) {
-    await assertWorkspaceMember(this.prisma, workspaceId, userId, ['OWNER', 'ADMIN']);
-
     if (dto.name === undefined && dto.layoutConfig === undefined) {
       throw new BadRequestException('Minimal satu field harus diisi untuk pembaruan');
     }
@@ -84,8 +75,6 @@ export class OfficesService {
   }
 
   async remove(userId: string, workspaceId: string, officeId: string) {
-    await assertWorkspaceMember(this.prisma, workspaceId, userId, ['OWNER', 'ADMIN']);
-
     const existing = await this.prisma.office.findFirst({
       where: {
         id: officeId,

@@ -1514,4 +1514,304 @@ describe('App (e2e)', () => {
       .expect(204);
     expect(fakeAgents.some((a) => a.id === agent1.body.id)).toBe(false);
   }, 20000);
+
+  it('tabel keamanan: semua endpoint bersarang workspace terjaga untuk 6 peran', async () => {
+    const owner = await registerAndLogin('Owner Sec', 'sec-owner@example.com');
+    const admin = await registerAndLogin('Admin Sec', 'sec-admin@example.com');
+    const member = await registerAndLogin('Member Sec', 'sec-member@example.com');
+    const viewer = await registerAndLogin('Viewer Sec', 'sec-viewer@example.com');
+    const outsider = await registerAndLogin('Outsider Sec', 'sec-outsider@example.com');
+
+    const ws = await request(app.getHttpServer())
+      .post('/api/v1/workspaces')
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ name: 'Security Workspace' })
+      .expect(201);
+
+    fakeMemberships.push(
+      { id: randomUUID(), workspaceId: ws.body.id, userId: admin.id, role: 'ADMIN' },
+      { id: randomUUID(), workspaceId: ws.body.id, userId: member.id, role: 'MEMBER' },
+      { id: randomUUID(), workspaceId: ws.body.id, userId: viewer.id, role: 'VIEWER' },
+    );
+
+    const office = await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${ws.body.id}/offices`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ name: 'Sec Office' })
+      .expect(201);
+
+    const room = await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${ws.body.id}/offices/${office.body.id}/rooms`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ name: 'Sec Room' })
+      .expect(201);
+
+    const agent = await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${ws.body.id}/agents`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ officeId: office.body.id, roomId: room.body.id, name: 'Sec Agent', role: 'QA' })
+      .expect(201);
+
+    type RoleKey = 'OWNER' | 'ADMIN' | 'MEMBER' | 'VIEWER' | 'OUTSIDER' | 'ANON';
+    const tokens: Record<RoleKey, string | null> = {
+      OWNER: owner.token,
+      ADMIN: admin.token,
+      MEMBER: member.token,
+      VIEWER: viewer.token,
+      OUTSIDER: outsider.token,
+      ANON: null,
+    };
+
+    interface SecurityRow {
+      routeKey: string;
+      method: 'get' | 'post' | 'patch' | 'delete';
+      buildPath: (ids: { wsId: string; officeId: string; roomId: string; agentId: string }) => string;
+      body?: Record<string, unknown>;
+      expected: Record<RoleKey, number>;
+    }
+
+    const readExpected: Record<RoleKey, number> = {
+      OWNER: 200,
+      ADMIN: 200,
+      MEMBER: 200,
+      VIEWER: 200,
+      OUTSIDER: 404,
+      ANON: 401,
+    };
+
+    const writeCreateExpected: Record<RoleKey, number> = {
+      OWNER: 201,
+      ADMIN: 201,
+      MEMBER: 403,
+      VIEWER: 403,
+      OUTSIDER: 404,
+      ANON: 401,
+    };
+
+    const writeUpdateExpected: Record<RoleKey, number> = {
+      OWNER: 200,
+      ADMIN: 200,
+      MEMBER: 403,
+      VIEWER: 403,
+      OUTSIDER: 404,
+      ANON: 401,
+    };
+
+    const writeDeleteExpected: Record<RoleKey, number> = {
+      OWNER: 204,
+      ADMIN: 204,
+      MEMBER: 403,
+      VIEWER: 403,
+      OUTSIDER: 404,
+      ANON: 401,
+    };
+
+    const table: SecurityRow[] = [
+      {
+        routeKey: 'GET /api/v1/workspaces/:workspaceId',
+        method: 'get',
+        buildPath: ({ wsId }) => `/api/v1/workspaces/${wsId}`,
+        expected: readExpected,
+      },
+      {
+        routeKey: 'PATCH /api/v1/workspaces/:workspaceId',
+        method: 'patch',
+        buildPath: ({ wsId }) => `/api/v1/workspaces/${wsId}`,
+        body: { name: 'Sec WS Updated' },
+        expected: writeUpdateExpected,
+      },
+      {
+        routeKey: 'POST /api/v1/workspaces/:workspaceId/offices',
+        method: 'post',
+        buildPath: ({ wsId }) => `/api/v1/workspaces/${wsId}/offices`,
+        body: { name: 'New Office' },
+        expected: writeCreateExpected,
+      },
+      {
+        routeKey: 'GET /api/v1/workspaces/:workspaceId/offices',
+        method: 'get',
+        buildPath: ({ wsId }) => `/api/v1/workspaces/${wsId}/offices`,
+        expected: readExpected,
+      },
+      {
+        routeKey: 'GET /api/v1/workspaces/:workspaceId/offices/:officeId',
+        method: 'get',
+        buildPath: ({ wsId, officeId }) => `/api/v1/workspaces/${wsId}/offices/${officeId}`,
+        expected: readExpected,
+      },
+      {
+        routeKey: 'PATCH /api/v1/workspaces/:workspaceId/offices/:officeId',
+        method: 'patch',
+        buildPath: ({ wsId, officeId }) => `/api/v1/workspaces/${wsId}/offices/${officeId}`,
+        body: { name: 'Sec Office Updated' },
+        expected: writeUpdateExpected,
+      },
+      {
+        routeKey: 'POST /api/v1/workspaces/:workspaceId/offices/:officeId/rooms',
+        method: 'post',
+        buildPath: ({ wsId, officeId }) => `/api/v1/workspaces/${wsId}/offices/${officeId}/rooms`,
+        body: { name: 'New Room' },
+        expected: writeCreateExpected,
+      },
+      {
+        routeKey: 'GET /api/v1/workspaces/:workspaceId/offices/:officeId/rooms',
+        method: 'get',
+        buildPath: ({ wsId, officeId }) => `/api/v1/workspaces/${wsId}/offices/${officeId}/rooms`,
+        expected: readExpected,
+      },
+      {
+        routeKey: 'GET /api/v1/workspaces/:workspaceId/offices/:officeId/rooms/:roomId',
+        method: 'get',
+        buildPath: ({ wsId, officeId, roomId }) =>
+          `/api/v1/workspaces/${wsId}/offices/${officeId}/rooms/${roomId}`,
+        expected: readExpected,
+      },
+      {
+        routeKey: 'PATCH /api/v1/workspaces/:workspaceId/offices/:officeId/rooms/:roomId',
+        method: 'patch',
+        buildPath: ({ wsId, officeId, roomId }) =>
+          `/api/v1/workspaces/${wsId}/offices/${officeId}/rooms/${roomId}`,
+        body: { name: 'Sec Room Updated' },
+        expected: writeUpdateExpected,
+      },
+      {
+        routeKey: 'POST /api/v1/workspaces/:workspaceId/agents',
+        method: 'post',
+        buildPath: ({ wsId }) => `/api/v1/workspaces/${wsId}/agents`,
+        body: { officeId: office.body.id, name: 'New Agent', role: 'Dev' },
+        expected: writeCreateExpected,
+      },
+      {
+        routeKey: 'GET /api/v1/workspaces/:workspaceId/agents',
+        method: 'get',
+        buildPath: ({ wsId }) => `/api/v1/workspaces/${wsId}/agents`,
+        expected: readExpected,
+      },
+      {
+        routeKey: 'GET /api/v1/workspaces/:workspaceId/agents/:agentId',
+        method: 'get',
+        buildPath: ({ wsId, agentId }) => `/api/v1/workspaces/${wsId}/agents/${agentId}`,
+        expected: readExpected,
+      },
+      {
+        routeKey: 'PATCH /api/v1/workspaces/:workspaceId/agents/:agentId',
+        method: 'patch',
+        buildPath: ({ wsId, agentId }) => `/api/v1/workspaces/${wsId}/agents/${agentId}`,
+        body: { name: 'Sec Agent Updated' },
+        expected: writeUpdateExpected,
+      },
+      {
+        routeKey: 'DELETE /api/v1/workspaces/:workspaceId/agents/:agentId',
+        method: 'delete',
+        buildPath: ({ wsId, agentId }) => `/api/v1/workspaces/${wsId}/agents/${agentId}`,
+        expected: writeDeleteExpected,
+      },
+      {
+        routeKey: 'DELETE /api/v1/workspaces/:workspaceId/offices/:officeId/rooms/:roomId',
+        method: 'delete',
+        buildPath: ({ wsId, officeId, roomId }) =>
+          `/api/v1/workspaces/${wsId}/offices/${officeId}/rooms/${roomId}`,
+        expected: writeDeleteExpected,
+      },
+      {
+        routeKey: 'DELETE /api/v1/workspaces/:workspaceId/offices/:officeId',
+        method: 'delete',
+        buildPath: ({ wsId, officeId }) => `/api/v1/workspaces/${wsId}/offices/${officeId}`,
+        expected: writeDeleteExpected,
+      },
+      {
+        routeKey: 'DELETE /api/v1/workspaces/:workspaceId',
+        method: 'delete',
+        buildPath: ({ wsId }) => `/api/v1/workspaces/${wsId}`,
+        expected: {
+          OWNER: 204,
+          ADMIN: 403,
+          MEMBER: 403,
+          VIEWER: 403,
+          OUTSIDER: 404,
+          ANON: 401,
+        },
+      },
+    ];
+
+    const rolesToTest: RoleKey[] = ['ANON', 'OUTSIDER', 'VIEWER', 'MEMBER', 'ADMIN', 'OWNER'];
+    for (const row of table) {
+      for (const role of rolesToTest) {
+        let targetIds = {
+          wsId: ws.body.id as string,
+          officeId: office.body.id as string,
+          roomId: room.body.id as string,
+          agentId: agent.body.id as string,
+        };
+
+        // Untuk DELETE yang sukses (ADMIN/OWNER), buat resource baru agar tidak mengganggu sel lain
+        if (row.method === 'delete' && (role === 'ADMIN' || role === 'OWNER') && row.expected[role] === 204) {
+          if (row.routeKey === 'DELETE /api/v1/workspaces/:workspaceId') {
+            const tempWs = await request(app.getHttpServer())
+              .post('/api/v1/workspaces')
+              .set('Authorization', `Bearer ${owner.token}`)
+              .send({ name: 'Temp WS' })
+              .expect(201);
+            targetIds = { ...targetIds, wsId: tempWs.body.id };
+          } else if (row.routeKey === 'DELETE /api/v1/workspaces/:workspaceId/offices/:officeId') {
+            const tempOffice = await request(app.getHttpServer())
+              .post(`/api/v1/workspaces/${ws.body.id}/offices`)
+              .set('Authorization', `Bearer ${owner.token}`)
+              .send({ name: 'Temp Office' })
+              .expect(201);
+            targetIds = { ...targetIds, officeId: tempOffice.body.id };
+          } else if (
+            row.routeKey === 'DELETE /api/v1/workspaces/:workspaceId/offices/:officeId/rooms/:roomId'
+          ) {
+            const tempRoom = await request(app.getHttpServer())
+              .post(`/api/v1/workspaces/${ws.body.id}/offices/${office.body.id}/rooms`)
+              .set('Authorization', `Bearer ${owner.token}`)
+              .send({ name: 'Temp Room' })
+              .expect(201);
+            targetIds = { ...targetIds, roomId: tempRoom.body.id };
+          } else if (row.routeKey === 'DELETE /api/v1/workspaces/:workspaceId/agents/:agentId') {
+            const tempAgent = await request(app.getHttpServer())
+              .post(`/api/v1/workspaces/${ws.body.id}/agents`)
+              .set('Authorization', `Bearer ${owner.token}`)
+              .send({ officeId: office.body.id, name: 'Temp Agent', role: 'QA' })
+              .expect(201);
+            targetIds = { ...targetIds, agentId: tempAgent.body.id };
+          }
+        }
+
+        const req = request(app.getHttpServer())[row.method](row.buildPath(targetIds));
+        if (tokens[role]) {
+          req.set('Authorization', `Bearer ${tokens[role]}`);
+        }
+        if (row.body) {
+          req.send(row.body);
+        }
+        const res = await req;
+        expect(res.status, `${row.routeKey} [${role}]`).toBe(row.expected[role]);
+      }
+    }
+
+    // Tes pengaman: pastikan semua rute bersarang :workspaceId yang terdaftar di Express ada di tabel
+    const expressApp = app.getHttpAdapter().getInstance() as {
+      _router?: { stack?: Array<{ route?: { path?: string; methods?: Record<string, boolean> } }> };
+      router?: { stack?: Array<{ route?: { path?: string; methods?: Record<string, boolean> } }> };
+    };
+    const stack = expressApp._router?.stack ?? expressApp.router?.stack ?? [];
+    const registeredWorkspaceRoutes: string[] = [];
+    for (const layer of stack) {
+      if (layer.route?.path && layer.route.path.includes(':workspaceId')) {
+        for (const [method, enabled] of Object.entries(layer.route.methods ?? {})) {
+          if (enabled) {
+            registeredWorkspaceRoutes.push(`${method.toUpperCase()} ${layer.route.path}`);
+          }
+        }
+      }
+    }
+
+    const tableKeys = new Set(table.map((r) => r.routeKey));
+    expect(registeredWorkspaceRoutes.length).toBeGreaterThan(0);
+    for (const route of registeredWorkspaceRoutes) {
+      expect(tableKeys.has(route), `Rute ${route} belum ada di tabel keamanan!`).toBe(true);
+    }
+  }, 30000);
 });

@@ -2,7 +2,6 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { Prisma } from '../generated/prisma/client.js';
 import { assertOfficeInWorkspace, assertRoomInWorkspace } from '../offices/office-access.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { assertWorkspaceMember } from '../workspaces/workspace-access.js';
 import { CreateAgentDto } from './dto/create-agent.dto.js';
 import { ListAgentsQueryDto } from './dto/list-agents-query.dto.js';
 import { UpdateAgentDto } from './dto/update-agent.dto.js';
@@ -12,7 +11,6 @@ export class AgentsService {
   constructor(private readonly prisma: PrismaService) {}
 
   async create(userId: string, workspaceId: string, dto: CreateAgentDto) {
-    await assertWorkspaceMember(this.prisma, workspaceId, userId, ['OWNER', 'ADMIN']);
     await assertOfficeInWorkspace(this.prisma, workspaceId, dto.officeId);
 
     if (dto.roomId !== undefined) {
@@ -35,8 +33,6 @@ export class AgentsService {
   }
 
   async findAll(userId: string, workspaceId: string, query: ListAgentsQueryDto) {
-    await assertWorkspaceMember(this.prisma, workspaceId, userId);
-
     if (query.officeRoomId !== undefined) {
       await assertRoomInWorkspace(this.prisma, workspaceId, query.officeRoomId);
     }
@@ -55,8 +51,6 @@ export class AgentsService {
   }
 
   async findOne(userId: string, workspaceId: string, agentId: string) {
-    await assertWorkspaceMember(this.prisma, workspaceId, userId);
-
     const agent = await this.prisma.agent.findFirst({
       where: {
         id: agentId,
@@ -74,8 +68,6 @@ export class AgentsService {
   }
 
   async update(userId: string, workspaceId: string, agentId: string, dto: UpdateAgentDto) {
-    await assertWorkspaceMember(this.prisma, workspaceId, userId, ['OWNER', 'ADMIN']);
-
     if (
       dto.roomId === undefined &&
       dto.name === undefined &&
@@ -125,8 +117,6 @@ export class AgentsService {
   }
 
   async remove(userId: string, workspaceId: string, agentId: string) {
-    await assertWorkspaceMember(this.prisma, workspaceId, userId, ['OWNER', 'ADMIN']);
-
     const existing = await this.prisma.agent.findFirst({
       where: {
         id: agentId,

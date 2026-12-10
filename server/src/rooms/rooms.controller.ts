@@ -13,16 +13,19 @@ import {
 } from '@nestjs/common';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import { type AuthenticatedUser, JwtAuthGuard } from '../auth/jwt-auth.guard.js';
+import { WorkspaceMemberGuard } from '../workspaces/workspace-member.guard.js';
+import { WorkspaceRoles } from '../workspaces/workspace-roles.decorator.js';
 import { CreateRoomDto } from './dto/create-room.dto.js';
 import { UpdateRoomDto } from './dto/update-room.dto.js';
 import { RoomsService } from './rooms.service.js';
 
 @Controller('workspaces/:workspaceId/offices/:officeId/rooms')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, WorkspaceMemberGuard)
 export class RoomsController {
   constructor(private readonly roomsService: RoomsService) {}
 
   @Post()
+  @WorkspaceRoles('OWNER', 'ADMIN')
   create(
     @CurrentUser() user: AuthenticatedUser,
     @Param('workspaceId', ParseUUIDPipe) workspaceId: string,
@@ -52,6 +55,7 @@ export class RoomsController {
   }
 
   @Patch(':roomId')
+  @WorkspaceRoles('OWNER', 'ADMIN')
   update(
     @CurrentUser() user: AuthenticatedUser,
     @Param('workspaceId', ParseUUIDPipe) workspaceId: string,
@@ -63,6 +67,7 @@ export class RoomsController {
   }
 
   @Delete(':roomId')
+  @WorkspaceRoles('OWNER', 'ADMIN')
   @HttpCode(HttpStatus.NO_CONTENT)
   remove(
     @CurrentUser() user: AuthenticatedUser,

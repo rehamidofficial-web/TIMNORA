@@ -1,7 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { assertOfficeInWorkspace } from '../offices/office-access.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { assertWorkspaceMember } from '../workspaces/workspace-access.js';
 import { CreateRoomDto } from './dto/create-room.dto.js';
 import { UpdateRoomDto } from './dto/update-room.dto.js';
 
@@ -10,7 +9,6 @@ export class RoomsService {
   constructor(private readonly prisma: PrismaService) {}
 
   async create(userId: string, workspaceId: string, officeId: string, dto: CreateRoomDto) {
-    await assertWorkspaceMember(this.prisma, workspaceId, userId, ['OWNER', 'ADMIN']);
     await assertOfficeInWorkspace(this.prisma, workspaceId, officeId);
 
     const room = await this.prisma.officeRoom.create({
@@ -29,7 +27,6 @@ export class RoomsService {
   }
 
   async findAll(userId: string, workspaceId: string, officeId: string) {
-    await assertWorkspaceMember(this.prisma, workspaceId, userId);
     await assertOfficeInWorkspace(this.prisma, workspaceId, officeId);
 
     const rooms = await this.prisma.officeRoom.findMany({
@@ -46,7 +43,6 @@ export class RoomsService {
   }
 
   async findOne(userId: string, workspaceId: string, officeId: string, roomId: string) {
-    await assertWorkspaceMember(this.prisma, workspaceId, userId);
     await assertOfficeInWorkspace(this.prisma, workspaceId, officeId);
 
     const room = await this.prisma.officeRoom.findFirst({
@@ -73,8 +69,6 @@ export class RoomsService {
     roomId: string,
     dto: UpdateRoomDto,
   ) {
-    await assertWorkspaceMember(this.prisma, workspaceId, userId, ['OWNER', 'ADMIN']);
-
     if (
       dto.name === undefined &&
       dto.roomType === undefined &&
@@ -118,7 +112,6 @@ export class RoomsService {
   }
 
   async remove(userId: string, workspaceId: string, officeId: string, roomId: string) {
-    await assertWorkspaceMember(this.prisma, workspaceId, userId, ['OWNER', 'ADMIN']);
     await assertOfficeInWorkspace(this.prisma, workspaceId, officeId);
 
     const existing = await this.prisma.officeRoom.findFirst({
