@@ -19,3 +19,24 @@ export async function assertOfficeInWorkspace(
 
   return office;
 }
+
+export async function assertRoomInWorkspace(
+  prisma: PrismaService,
+  workspaceId: string,
+  roomId: string,
+) {
+  const room = await prisma.officeRoom.findFirst({
+    where: {
+      id: roomId,
+      office: {
+        workspaceId,
+      },
+    },
+  });
+
+  if (!room) {
+    throw new NotFoundException('Room tidak ditemukan');
+  }
+
+  return room;
+}

@@ -55,12 +55,28 @@ interface FakeOfficeRoom {
   updatedAt: Date;
 }
 
+interface FakeAgent {
+  id: string;
+  officeId: string;
+  roomId: string | null;
+  externalId: string | null;
+  name: string;
+  role: string;
+  description: string | null;
+  status: string;
+  avatarConfig: unknown;
+  lastSeenAt: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
 function createFakePrisma() {
   const users: FakeUser[] = [];
   const workspaces: FakeWorkspace[] = [];
   const memberships: FakeMembership[] = [];
   const offices: FakeOffice[] = [];
   const rooms: FakeOfficeRoom[] = [];
+  const agents: FakeAgent[] = [];
 
   const client = {
     $connect: async () => undefined,
@@ -269,6 +285,9 @@ function createFakePrisma() {
         for (let i = rooms.length - 1; i >= 0; i--) {
           if (rooms[i].officeId === removed.id) rooms.splice(i, 1);
         }
+        for (let i = agents.length - 1; i >= 0; i--) {
+          if (agents[i].officeId === removed.id) agents.splice(i, 1);
+        }
         return removed;
       },
     },
@@ -325,11 +344,12 @@ function createFakePrisma() {
       findFirst: async ({
         where,
       }: {
-        where: { id: string; officeId: string; office?: { workspaceId: string } };
+        where: { id: string; officeId?: string; office?: { workspaceId: string } };
       }) => {
         return (
           rooms.find((r) => {
-            if (r.id !== where.id || r.officeId !== where.officeId) return false;
+            if (r.id !== where.id) return false;
+            if (where.officeId !== undefined && r.officeId !== where.officeId) return false;
             if (where.office?.workspaceId) {
               const office = offices.find((o) => o.id === r.officeId);
               if (!office || office.workspaceId !== where.office.workspaceId) return false;
@@ -367,12 +387,115 @@ function createFakePrisma() {
         const idx = rooms.findIndex((r) => r.id === where.id);
         if (idx === -1) throw new Error('Not found');
         const [removed] = rooms.splice(idx, 1);
+        for (const a of agents) {
+          if (a.roomId === removed.id) a.roomId = null;
+        }
+        return removed;
+      },
+    },
+    agent: {
+      create: async ({
+        data,
+      }: {
+        data: {
+          officeId: string;
+          roomId?: string;
+          externalId?: string;
+          name: string;
+          role: string;
+          description?: string;
+          avatarConfig?: unknown;
+        };
+      }) => {
+        const now = new Date();
+        const agent: FakeAgent = {
+          id: randomUUID(),
+          officeId: data.officeId,
+          roomId: data.roomId ?? null,
+          externalId: data.externalId ?? null,
+          name: data.name,
+          role: data.role,
+          description: data.description ?? null,
+          status: 'IDLE',
+          avatarConfig: data.avatarConfig ?? null,
+          lastSeenAt: null,
+          createdAt: now,
+          updatedAt: now,
+        };
+        agents.push(agent);
+        return agent;
+      },
+      findMany: async ({
+        where,
+        orderBy,
+      }: {
+        where: { office?: { workspaceId: string }; roomId?: string };
+        orderBy?: { createdAt: 'asc' | 'desc' };
+      }) => {
+        const filtered = agents.filter((a) => {
+          if (where.office?.workspaceId) {
+            const office = offices.find((o) => o.id === a.officeId);
+            if (!office || office.workspaceId !== where.office.workspaceId) return false;
+          }
+          if (where.roomId !== undefined && a.roomId !== where.roomId) return false;
+          return true;
+        });
+        if (orderBy?.createdAt === 'desc') {
+          return [...filtered].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+        }
+        return filtered;
+      },
+      findFirst: async ({
+        where,
+      }: {
+        where: { id: string; office?: { workspaceId: string } };
+      }) => {
+        return (
+          agents.find((a) => {
+            if (a.id !== where.id) return false;
+            if (where.office?.workspaceId) {
+              const office = offices.find((o) => o.id === a.officeId);
+              if (!office || office.workspaceId !== where.office.workspaceId) return false;
+            }
+            return true;
+          }) ?? null
+        );
+      },
+      update: async ({
+        where,
+        data,
+      }: {
+        where: { id: string };
+        data: {
+          roomId?: string | null;
+          externalId?: string | null;
+          name?: string;
+          role?: string;
+          description?: string | null;
+          avatarConfig?: unknown;
+        };
+      }) => {
+        const agent = agents.find((a) => a.id === where.id);
+        if (!agent) throw new Error('Not found');
+        if (data.roomId !== undefined) agent.roomId = data.roomId;
+        if (data.externalId !== undefined) agent.externalId = data.externalId;
+        if (data.name !== undefined) agent.name = data.name;
+        if (data.role !== undefined) agent.role = data.role;
+        if (data.description !== undefined) agent.description = data.description;
+        if (data.avatarConfig !== undefined) agent.avatarConfig = data.avatarConfig;
+        agent.updatedAt = new Date();
+        return agent;
+      },
+      delete: async ({ where }: { where: { id: string } }) => {
+        const idx = agents.findIndex((a) => a.id === where.id);
+        if (idx === -1) throw new Error('Not found');
+        const [removed] = agents.splice(idx, 1);
         return removed;
       },
     },
   };
 
-  return { client, memberships, offices, rooms };
+  return { client, memberships, offices, rooms, agents };
 }
 
 describe('App (e2e)', () => {
@@ -380,12 +503,14 @@ describe('App (e2e)', () => {
   let fakeMemberships: FakeMembership[];
   let fakeOffices: FakeOffice[];
   let fakeRooms: FakeOfficeRoom[];
+  let fakeAgents: FakeAgent[];
 
   beforeEach(async () => {
     const fake = createFakePrisma();
     fakeMemberships = fake.memberships;
     fakeOffices = fake.offices;
     fakeRooms = fake.rooms;
+    fakeAgents = fake.agents;
 
     const moduleFixture: TestingModule = await Test.createTestingModule({
       imports: [AppModule],
@@ -1133,5 +1258,260 @@ describe('App (e2e)', () => {
       .set('Authorization', `Bearer ${owner.token}`)
       .expect(204);
     expect(fakeRooms.some((r) => r.officeId === officeA1.body.id)).toBe(false);
+  }, 20000);
+
+  it('menangani Agent CRUD, isolasi workspace/room, proteksi status, dan onDelete', async () => {
+    const owner = await registerAndLogin('Owner Agent', 'agent-owner@example.com');
+    const admin = await registerAndLogin('Admin Agent', 'agent-admin@example.com');
+    const member = await registerAndLogin('Member Agent', 'agent-member@example.com');
+    const viewer = await registerAndLogin('Viewer Agent', 'agent-viewer@example.com');
+    const outsider = await registerAndLogin('Outsider Agent', 'agent-outsider@example.com');
+
+    const wsA = await request(app.getHttpServer())
+      .post('/api/v1/workspaces')
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ name: 'Workspace Agent A' })
+      .expect(201);
+
+    const wsB = await request(app.getHttpServer())
+      .post('/api/v1/workspaces')
+      .set('Authorization', `Bearer ${outsider.token}`)
+      .send({ name: 'Workspace Agent B' })
+      .expect(201);
+
+    fakeMemberships.push(
+      { id: randomUUID(), workspaceId: wsA.body.id, userId: admin.id, role: 'ADMIN' },
+      { id: randomUUID(), workspaceId: wsA.body.id, userId: member.id, role: 'MEMBER' },
+      { id: randomUUID(), workspaceId: wsA.body.id, userId: viewer.id, role: 'VIEWER' },
+    );
+
+    const officeA = await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${wsA.body.id}/offices`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ name: 'Office A' })
+      .expect(201);
+
+    const officeB = await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${wsB.body.id}/offices`)
+      .set('Authorization', `Bearer ${outsider.token}`)
+      .send({ name: 'Office B' })
+      .expect(201);
+
+    const roomA1 = await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${wsA.body.id}/offices/${officeA.body.id}/rooms`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ name: 'Room A1' })
+      .expect(201);
+
+    const roomA2 = await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${wsA.body.id}/offices/${officeA.body.id}/rooms`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ name: 'Room A2' })
+      .expect(201);
+
+    const roomB1 = await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${wsB.body.id}/offices/${officeB.body.id}/rooms`)
+      .set('Authorization', `Bearer ${outsider.token}`)
+      .send({ name: 'Room B1' })
+      .expect(201);
+
+    // Tanpa token -> 401
+    await request(app.getHttpServer())
+      .get(`/api/v1/workspaces/${wsA.body.id}/agents`)
+      .expect(401);
+
+    // ID bukan UUID -> 400
+    await request(app.getHttpServer())
+      .get(`/api/v1/workspaces/not-a-uuid/agents`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .expect(400);
+    await request(app.getHttpServer())
+      .get(`/api/v1/workspaces/${wsA.body.id}/agents/not-a-uuid`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .expect(400);
+    await request(app.getHttpServer())
+      .get(`/api/v1/workspaces/${wsA.body.id}/agents?officeRoomId=not-a-uuid`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .expect(400);
+
+    // OWNER dan ADMIN boleh membuat agent (201), status default IDLE
+    const agent1 = await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${wsA.body.id}/agents`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({
+        officeId: officeA.body.id,
+        roomId: roomA1.body.id,
+        name: '  Coder Bot  ',
+        role: 'Backend Engineer',
+        description: 'Membantu coding',
+        avatarConfig: { color: '#00aa88' },
+      })
+      .expect(201);
+
+    expect(agent1.body.name).toBe('Coder Bot');
+    expect(agent1.body.status).toBe('IDLE');
+    expect(agent1.body.roomId).toBe(roomA1.body.id);
+    expect(agent1.body.secretHash).toBeUndefined();
+
+    const agent2 = await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${wsA.body.id}/agents`)
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({
+        officeId: officeA.body.id,
+        name: 'Reviewer Bot',
+        role: 'QA',
+      })
+      .expect(201);
+
+    const agentB = await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${wsB.body.id}/agents`)
+      .set('Authorization', `Bearer ${outsider.token}`)
+      .send({
+        officeId: officeB.body.id,
+        roomId: roomB1.body.id,
+        name: 'Outsider Bot',
+        role: 'Ops',
+      })
+      .expect(201);
+
+    // MEMBER dan VIEWER ditolak (403) pada aksi tulis
+    await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${wsA.body.id}/agents`)
+      .set('Authorization', `Bearer ${member.token}`)
+      .send({ officeId: officeA.body.id, name: 'Ditolak', role: 'Dev' })
+      .expect(403);
+    await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${wsA.body.id}/agents`)
+      .set('Authorization', `Bearer ${viewer.token}`)
+      .send({ officeId: officeA.body.id, name: 'Ditolak', role: 'Dev' })
+      .expect(403);
+
+    // Body mencoba mengisi status atau field asing -> 400
+    await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${wsA.body.id}/agents`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ officeId: officeA.body.id, name: 'Status Bot', role: 'Dev', status: 'WORKING' })
+      .expect(400);
+
+    await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${wsA.body.id}/agents`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ officeId: officeA.body.id, name: 'Foreign', role: 'Dev', workspaceId: wsA.body.id })
+      .expect(400);
+
+    // Validasi nama kosong / terlalu panjang / avatarConfig bukan objek atau > 20KB -> 400
+    await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${wsA.body.id}/agents`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ officeId: officeA.body.id, name: '   ', role: 'Dev' })
+      .expect(400);
+    await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${wsA.body.id}/agents`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ officeId: officeA.body.id, name: 'x'.repeat(81), role: 'Dev' })
+      .expect(400);
+    await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${wsA.body.id}/agents`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ officeId: officeA.body.id, name: 'Bad Avatar', role: 'Dev', avatarConfig: ['arr'] })
+      .expect(400);
+    await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${wsA.body.id}/agents`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({
+        officeId: officeA.body.id,
+        name: 'Big Avatar',
+        role: 'Dev',
+        avatarConfig: { blob: 'a'.repeat(21 * 1024) },
+      })
+      .expect(400);
+
+    // Room dari workspace B tidak bisa dipakai untuk menempatkan agent di workspace A -> 404
+    await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${wsA.body.id}/agents`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ officeId: officeA.body.id, roomId: roomB1.body.id, name: 'Cross Room', role: 'Dev' })
+      .expect(404);
+
+    // Daftar hanya berisi agent di workspace A
+    const listAll = await request(app.getHttpServer())
+      .get(`/api/v1/workspaces/${wsA.body.id}/agents`)
+      .set('Authorization', `Bearer ${viewer.token}`)
+      .expect(200);
+    expect(listAll.body).toHaveLength(2);
+    expect(listAll.body.map((a: { id: string }) => a.id)).not.toContain(agentB.body.id);
+
+    // Filter ?officeRoomId bekerja
+    const listFiltered = await request(app.getHttpServer())
+      .get(`/api/v1/workspaces/${wsA.body.id}/agents?officeRoomId=${roomA1.body.id}`)
+      .set('Authorization', `Bearer ${viewer.token}`)
+      .expect(200);
+    expect(listFiltered.body).toHaveLength(1);
+    expect(listFiltered.body[0].id).toBe(agent1.body.id);
+
+    // Bukan anggota mendapat 404 di semua endpoint
+    await request(app.getHttpServer())
+      .get(`/api/v1/workspaces/${wsA.body.id}/agents`)
+      .set('Authorization', `Bearer ${outsider.token}`)
+      .expect(404);
+    await request(app.getHttpServer())
+      .get(`/api/v1/workspaces/${wsA.body.id}/agents/${agent1.body.id}`)
+      .set('Authorization', `Bearer ${outsider.token}`)
+      .expect(404);
+
+    // Agent dari workspace B tidak bisa diakses lewat workspaceId A -> 404
+    await request(app.getHttpServer())
+      .get(`/api/v1/workspaces/${wsA.body.id}/agents/${agentB.body.id}`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .expect(404);
+
+    // PATCH kosong -> 400, PATCH status -> 400, PATCH sukses (pindah room) -> 200
+    await request(app.getHttpServer())
+      .patch(`/api/v1/workspaces/${wsA.body.id}/agents/${agent1.body.id}`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({})
+      .expect(400);
+    await request(app.getHttpServer())
+      .patch(`/api/v1/workspaces/${wsA.body.id}/agents/${agent1.body.id}`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ status: 'WORKING' })
+      .expect(400);
+
+    const patched = await request(app.getHttpServer())
+      .patch(`/api/v1/workspaces/${wsA.body.id}/agents/${agent1.body.id}`)
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({ name: 'Coder Bot v2', roomId: roomA2.body.id })
+      .expect(200);
+    expect(patched.body.name).toBe('Coder Bot v2');
+    expect(patched.body.roomId).toBe(roomA2.body.id);
+
+    // onDelete: SetNull — menghapus roomA2 membuat roomId agent1 menjadi null
+    await request(app.getHttpServer())
+      .delete(`/api/v1/workspaces/${wsA.body.id}/offices/${officeA.body.id}/rooms/${roomA2.body.id}`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .expect(204);
+    const afterRoomDel = await request(app.getHttpServer())
+      .get(`/api/v1/workspaces/${wsA.body.id}/agents/${agent1.body.id}`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .expect(200);
+    expect(afterRoomDel.body.roomId).toBeNull();
+
+    // DELETE agent2 sukses -> 204, lalu GET -> 404
+    await request(app.getHttpServer())
+      .delete(`/api/v1/workspaces/${wsA.body.id}/agents/${agent2.body.id}`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .expect(204);
+    await request(app.getHttpServer())
+      .get(`/api/v1/workspaces/${wsA.body.id}/agents/${agent2.body.id}`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .expect(404);
+
+    // onDelete: Cascade — menghapus officeA ikut menghapus agent1
+    expect(fakeAgents.some((a) => a.id === agent1.body.id)).toBe(true);
+    await request(app.getHttpServer())
+      .delete(`/api/v1/workspaces/${wsA.body.id}/offices/${officeA.body.id}`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .expect(204);
+    expect(fakeAgents.some((a) => a.id === agent1.body.id)).toBe(false);
   }, 20000);
 });
