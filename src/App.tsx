@@ -5,6 +5,7 @@ import { DAFTAR_GAYA, KUNCI_SIMPAN, cariGaya, gayaAwal, type GayaId } from './ga
 import { IDLE_LABEL, idleAt, isNight, isoDay, lapseAt, missionBoard, officeDesks, params as readParams, type DeskState, type IdleSpot } from './office';
 
 const OfficeScene = lazy(() => import('./OfficeScene'));
+const AuthPanel = lazy(() => import('./auth/AuthPanel'));
 
 const HARI = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
 const BULAN = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
@@ -194,6 +195,11 @@ export default function App() {
             </button>
           </div>
         </div>
+      )}
+      {!p.rec && (
+        <Suspense fallback={null}>
+          <AuthPanel />
+        </Suspense>
       )}
     </div>
   );
