@@ -40,6 +40,12 @@ export interface WebhookEventPayload {
   };
 }
 
+export interface WebhookEventAcceptedResponse {
+  accepted: boolean;
+  event_id: string;
+  duplicate: boolean;
+}
+
 // Asal: model Office di prisma/schema.prisma
 export interface OfficeDto {
   id: string;

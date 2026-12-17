@@ -85,6 +85,20 @@ interface FakeAgentConnection {
   updatedAt: Date;
 }
 
+interface FakeAgentActivity {
+  id: string;
+  agentId: string;
+  connectionId: string | null;
+  externalEventId: string | null;
+  activityType: string;
+  title: string;
+  description: string | null;
+  status: 'QUEUED' | 'RUNNING' | 'WAITING' | 'COMPLETED' | 'FAILED' | 'CANCELLED';
+  startedAt: Date | null;
+  completedAt: Date | null;
+  createdAt: Date;
+}
+
 function createFakePrisma() {
   const users: FakeUser[] = [];
   const workspaces: FakeWorkspace[] = [];
@@ -93,6 +107,7 @@ function createFakePrisma() {
   const rooms: FakeOfficeRoom[] = [];
   const agents: FakeAgent[] = [];
   const connections: FakeAgentConnection[] = [];
+  const activities: FakeAgentActivity[] = [];
 
   const client = {
     $connect: async () => undefined,
@@ -444,6 +459,18 @@ function createFakePrisma() {
         agents.push(agent);
         return agent;
       },
+      findUnique: async ({
+        where,
+        select,
+      }: {
+        where: { id: string };
+        select?: Record<string, boolean>;
+      }) => {
+        const found = agents.find((a) => a.id === where.id);
+        if (!found) return null;
+        if (!select) return found;
+        return Object.fromEntries(Object.entries(found).filter(([k]) => select[k]));
+      },
       findMany: async ({
         where,
         orderBy,
@@ -492,10 +519,14 @@ function createFakePrisma() {
           role?: string;
           description?: string | null;
           avatarConfig?: unknown;
+          status?: 'IDLE' | 'WORKING' | 'WAITING' | 'COMPLETED' | 'ERROR' | 'OFFLINE';
+          lastSeenAt?: Date | null;
         };
       }) => {
         const agent = agents.find((a) => a.id === where.id);
         if (!agent) throw new Error('Not found');
+        if (data.status !== undefined) agent.status = data.status;
+        if (data.lastSeenAt !== undefined) agent.lastSeenAt = data.lastSeenAt;
         if (data.roomId !== undefined) agent.roomId = data.roomId;
         if (data.externalId !== undefined) agent.externalId = data.externalId;
         if (data.name !== undefined) agent.name = data.name;
@@ -590,9 +621,9 @@ function createFakePrisma() {
             const off = ag ? offices.find((o) => o.id === ag.officeId) : undefined;
             result.agent = ag
               ? {
-                  officeId: ag.officeId,
-                  office: off ? { workspaceId: off.workspaceId } : undefined,
-                }
+                officeId: ag.officeId,
+                office: off ? { workspaceId: off.workspaceId } : undefined,
+              }
               : null;
           } else if (v) {
             result[k] = (found as unknown as Record<string, unknown>)[k];
@@ -619,9 +650,53 @@ function createFakePrisma() {
         return Object.fromEntries(Object.entries(conn).filter(([k]) => select[k]));
       },
     },
+    agentActivity: {
+      create: async ({
+        data,
+      }: {
+        data: {
+          agentId: string;
+          connectionId?: string | null;
+          externalEventId?: string | null;
+          activityType: string;
+          title: string;
+          description?: string | null;
+          status: 'QUEUED' | 'RUNNING' | 'WAITING' | 'COMPLETED' | 'FAILED' | 'CANCELLED';
+          startedAt?: Date | null;
+          completedAt?: Date | null;
+        };
+      }) => {
+        if (
+          data.connectionId &&
+          data.externalEventId &&
+          activities.some(
+            (a) => a.connectionId === data.connectionId && a.externalEventId === data.externalEventId,
+          )
+        ) {
+          const dupErr = new Error('Unique constraint failed') as Error & { code: string };
+          dupErr.code = 'P2002';
+          throw dupErr;
+        }
+        const record: FakeAgentActivity = {
+          id: randomUUID(),
+          agentId: data.agentId,
+          connectionId: data.connectionId ?? null,
+          externalEventId: data.externalEventId ?? null,
+          activityType: data.activityType,
+          title: data.title,
+          description: data.description ?? null,
+          status: data.status,
+          startedAt: data.startedAt ?? null,
+          completedAt: data.completedAt ?? null,
+          createdAt: new Date(),
+        };
+        activities.push(record);
+        return record;
+      },
+    },
   };
 
-  return { client, memberships, offices, rooms, agents, connections };
+  return { client, memberships, offices, rooms, agents, connections, activities };
 }
 
 describe('App (e2e)', () => {
@@ -631,6 +706,7 @@ describe('App (e2e)', () => {
   let fakeRooms: FakeOfficeRoom[];
   let fakeAgents: FakeAgent[];
   let fakeConnections: FakeAgentConnection[];
+  let fakeActivities: FakeAgentActivity[];
 
   beforeEach(async () => {
     const fake = createFakePrisma();
@@ -639,6 +715,7 @@ describe('App (e2e)', () => {
     fakeRooms = fake.rooms;
     fakeAgents = fake.agents;
     fakeConnections = fake.connections;
+    fakeActivities = fake.activities;
 
     const moduleFixture: TestingModule = await Test.createTestingModule({
       imports: [AppModule],
@@ -2000,6 +2077,19 @@ describe('App (e2e)', () => {
     for (const route of registeredWorkspaceRoutes) {
       expect(tableKeys.has(route), `Rute ${route} belum ada di tabel keamanan!`).toBe(true);
     }
+
+    // Rute publik webhook (diamankan token koneksi, bukan JWT/workspace)
+    const registeredPublicWebhookRoutes: string[] = [];
+    for (const layer of stack) {
+      if (layer.route?.path && layer.route.path.includes('/webhooks/')) {
+        for (const [method, enabled] of Object.entries(layer.route.methods ?? {})) {
+          if (enabled) {
+            registeredPublicWebhookRoutes.push(`${method.toUpperCase()} ${layer.route.path}`);
+          }
+        }
+      }
+    }
+    expect(registeredPublicWebhookRoutes).toEqual(['POST /api/v1/webhooks/agent-events']);
   }, 30000);
 
   it('alur utuh dua pengguna: daftar, workspace, office, room, agent, isolasi B, dan hapus berantai', async () => {
@@ -2324,5 +2414,284 @@ describe('App (e2e)', () => {
       .set('Authorization', `Bearer ${userA.token}`)
       .expect(204);
     expect(fakeConnections.some((c) => c.agentId === agentA1.body.id)).toBe(false);
+  }, 30000);
+
+  it('T16: webhook agent-events autentikasi, validasi, isolasi, idempotensi, dan proteksi log', async () => {
+    const userA = await registerAndLogin('Hook Owner A', 'hook-a@example.com');
+    const userB = await registerAndLogin('Hook Owner B', 'hook-b@example.com');
+
+    const wsA = await request(app.getHttpServer())
+      .post('/api/v1/workspaces')
+      .set('Authorization', `Bearer ${userA.token}`)
+      .send({ name: 'Hook WS A' })
+      .expect(201);
+    const officeA = await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${wsA.body.id}/offices`)
+      .set('Authorization', `Bearer ${userA.token}`)
+      .send({ name: 'Hook Office A' })
+      .expect(201);
+    const agentA1 = await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${wsA.body.id}/agents`)
+      .set('Authorization', `Bearer ${userA.token}`)
+      .send({ officeId: officeA.body.id, name: 'Agent A1', role: 'Researcher', externalId: 'ext-a1' })
+      .expect(201);
+    const agentA2 = await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${wsA.body.id}/agents`)
+      .set('Authorization', `Bearer ${userA.token}`)
+      .send({ officeId: officeA.body.id, name: 'Agent A2', role: 'Writer', externalId: 'ext-a2' })
+      .expect(201);
+
+    const wsB = await request(app.getHttpServer())
+      .post('/api/v1/workspaces')
+      .set('Authorization', `Bearer ${userB.token}`)
+      .send({ name: 'Hook WS B' })
+      .expect(201);
+    const officeB = await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${wsB.body.id}/offices`)
+      .set('Authorization', `Bearer ${userB.token}`)
+      .send({ name: 'Hook Office B' })
+      .expect(201);
+    const agentB1 = await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${wsB.body.id}/agents`)
+      .set('Authorization', `Bearer ${userB.token}`)
+      .send({ officeId: officeB.body.id, name: 'Agent B1', role: 'Analyst', externalId: 'ext-b1' })
+      .expect(201);
+
+    const connA1 = await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${wsA.body.id}/agents/${agentA1.body.id}/connections`)
+      .set('Authorization', `Bearer ${userA.token}`)
+      .send({ name: 'Conn A1' })
+      .expect(201);
+    const tokenA1 = connA1.body.token as string;
+
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    try {
+      const validPayload = {
+        event_id: 'evt_t16_001',
+        event_type: 'agent.activity.updated',
+        occurred_at: new Date().toISOString(),
+        agent_external_id: 'ext-a1',
+        status: 'WORKING',
+        activity: {
+          title: 'Riset pasar T16',
+          description: 'Rahasia isi laporan tidak boleh muncul di log',
+          activity_type: 'research',
+        },
+        report: {
+          summary: 'Ringkasan laporan rahasia',
+          pending_items: ['Item 1'],
+          urgent_items: [],
+          metrics: [{ label: 'Sumber', value: '3' }],
+        },
+      };
+
+      // 1. Laporan valid -> 200, status agent berubah, aktivitas tercatat, lastConnectedAt terisi
+      const okRes = await request(app.getHttpServer())
+        .post('/api/v1/webhooks/agent-events')
+        .set('Authorization', `Bearer ${tokenA1}`)
+        .send(validPayload)
+        .expect(200);
+
+      expect(okRes.body).toEqual({
+        accepted: true,
+        event_id: 'evt_t16_001',
+        duplicate: false,
+      });
+      expect(Object.keys(okRes.body).sort()).toEqual(['accepted', 'duplicate', 'event_id']);
+
+      const updatedAgentA1 = fakeAgents.find((a) => a.id === agentA1.body.id);
+      expect(updatedAgentA1?.status).toBe('WORKING');
+      expect(fakeActivities).toHaveLength(1);
+      expect(fakeActivities[0].externalEventId).toBe('evt_t16_001');
+      expect(fakeActivities[0].connectionId).toBe(connA1.body.id);
+      const updatedConnA1 = fakeConnections.find((c) => c.id === connA1.body.id);
+      expect(updatedConnA1?.lastConnectedAt).toBeTruthy();
+
+      // 2. Laporan ganda -> 200 duplicate: true, tidak menambah baris
+      const dupRes = await request(app.getHttpServer())
+        .post('/api/v1/webhooks/agent-events')
+        .set('Authorization', `Bearer ${tokenA1}`)
+        .send(validPayload)
+        .expect(200);
+      expect(dupRes.body).toEqual({
+        accepted: true,
+        event_id: 'evt_t16_001',
+        duplicate: true,
+      });
+      expect(fakeActivities).toHaveLength(1);
+
+      // 3. Laporan lebih lama tidak menimpa status lebih baru
+      const olderPayload = {
+        ...validPayload,
+        event_id: 'evt_t16_older',
+        occurred_at: new Date(Date.now() - 60 * 60 * 1000).toISOString(),
+        status: 'IDLE',
+      };
+      await request(app.getHttpServer())
+        .post('/api/v1/webhooks/agent-events')
+        .set('Authorization', `Bearer ${tokenA1}`)
+        .send(olderPayload)
+        .expect(200);
+      expect(fakeAgents.find((a) => a.id === agentA1.body.id)?.status).toBe('WORKING');
+
+      // 4. Isolasi: token A1 mengirim agent_external_id milik A2 atau B1 -> 403
+      await request(app.getHttpServer())
+        .post('/api/v1/webhooks/agent-events')
+        .set('Authorization', `Bearer ${tokenA1}`)
+        .send({ ...validPayload, event_id: 'evt_t16_iso1', agent_external_id: 'ext-a2' })
+        .expect(403);
+      expect(fakeAgents.find((a) => a.id === agentA2.body.id)?.status).toBe('IDLE');
+
+      await request(app.getHttpServer())
+        .post('/api/v1/webhooks/agent-events')
+        .set('Authorization', `Bearer ${tokenA1}`)
+        .send({ ...validPayload, event_id: 'evt_t16_iso2', agent_external_id: 'ext-b1' })
+        .expect(403);
+      expect(fakeAgents.find((a) => a.id === agentB1.body.id)?.status).toBe('IDLE');
+
+      // 5. Autentikasi gagal: semua memberi 401 yang identik
+      const oneCharDiff = tokenA1.slice(0, -1) + (tokenA1.endsWith('a') ? 'b' : 'a');
+      const authFailureRequests = [
+        request(app.getHttpServer()).post('/api/v1/webhooks/agent-events').send(validPayload),
+        request(app.getHttpServer())
+          .post('/api/v1/webhooks/agent-events')
+          .set('Authorization', `Basic ${tokenA1}`)
+          .send(validPayload),
+        request(app.getHttpServer())
+          .post('/api/v1/webhooks/agent-events')
+          .set('Authorization', 'Bearer tmn_wh_randominvalidtoken1234567890')
+          .send(validPayload),
+        request(app.getHttpServer())
+          .post('/api/v1/webhooks/agent-events')
+          .set('Authorization', `Bearer ${oneCharDiff}`)
+          .send(validPayload),
+        request(app.getHttpServer())
+          .post('/api/v1/webhooks/agent-events')
+          .set('Authorization', `Bearer ${userA.token}`)
+          .send(validPayload),
+      ];
+
+      const authResponses = await Promise.all(authFailureRequests);
+      const baselineBody = authResponses[0].body;
+      for (const res of authResponses) {
+        expect(res.status).toBe(401);
+        expect(res.headers['www-authenticate']).toBe('Bearer');
+        expect(res.body).toEqual(baselineBody);
+      }
+
+      // Token koneksi tidak lolos di endpoint pengguna biasa
+      await request(app.getHttpServer())
+        .get('/api/v1/workspaces')
+        .set('Authorization', `Bearer ${tokenA1}`)
+        .expect(401);
+
+      // Rotate: token lama 401 identik, token baru 200
+      const rotated = await request(app.getHttpServer())
+        .post(`/api/v1/workspaces/${wsA.body.id}/agents/${agentA1.body.id}/connections/${connA1.body.id}/rotate`)
+        .set('Authorization', `Bearer ${userA.token}`)
+        .expect(201);
+      const rotatedToken = rotated.body.token as string;
+
+      const oldAfterRotate = await request(app.getHttpServer())
+        .post('/api/v1/webhooks/agent-events')
+        .set('Authorization', `Bearer ${tokenA1}`)
+        .send(validPayload);
+      expect(oldAfterRotate.status).toBe(401);
+      expect(oldAfterRotate.headers['www-authenticate']).toBe('Bearer');
+      expect(oldAfterRotate.body).toEqual(baselineBody);
+
+      await request(app.getHttpServer())
+        .post('/api/v1/webhooks/agent-events')
+        .set('Authorization', `Bearer ${rotatedToken}`)
+        .send({ ...validPayload, event_id: 'evt_t16_after_rotate' })
+        .expect(200);
+
+      // Revoke: token dicabut 401 identik
+      await request(app.getHttpServer())
+        .post(`/api/v1/workspaces/${wsA.body.id}/agents/${agentA1.body.id}/connections/${rotated.body.id}/revoke`)
+        .set('Authorization', `Bearer ${userA.token}`)
+        .expect(200);
+      const afterRevoke = await request(app.getHttpServer())
+        .post('/api/v1/webhooks/agent-events')
+        .set('Authorization', `Bearer ${rotatedToken}`)
+        .send(validPayload);
+      expect(afterRevoke.status).toBe(401);
+      expect(afterRevoke.headers['www-authenticate']).toBe('Bearer');
+      expect(afterRevoke.body).toEqual(baselineBody);
+
+      // 6. Tabel validasi payload (12 baris) -> semua 400
+      const connA2 = await request(app.getHttpServer())
+        .post(`/api/v1/workspaces/${wsA.body.id}/agents/${agentA2.body.id}/connections`)
+        .set('Authorization', `Bearer ${userA.token}`)
+        .send({ name: 'Conn A2' })
+        .expect(201);
+      const tokenA2 = connA2.body.token as string;
+      const activitiesBeforeValidation = fakeActivities.length;
+
+      const invalidPayloads: Array<{ name: string; body: Record<string, unknown> }> = [
+        { name: 'event_id hilang', body: { event_type: 'a', occurred_at: new Date().toISOString(), status: 'IDLE' } },
+        { name: 'event_id kosong', body: { event_id: '   ', event_type: 'a', occurred_at: new Date().toISOString(), status: 'IDLE' } },
+        { name: 'event_id > 128', body: { event_id: 'x'.repeat(129), event_type: 'a', occurred_at: new Date().toISOString(), status: 'IDLE' } },
+        { name: 'status OFFLINE ditolak', body: { event_id: 'e1', event_type: 'a', occurred_at: new Date().toISOString(), status: 'OFFLINE' } },
+        { name: 'status enum salah', body: { event_id: 'e2', event_type: 'a', occurred_at: new Date().toISOString(), status: 'UNKNOWN' } },
+        { name: 'occurred_at bukan ISO', body: { event_id: 'e3', event_type: 'a', occurred_at: 'bukan-tanggal', status: 'IDLE' } },
+        { name: 'occurred_at > 5 menit masa depan', body: { event_id: 'e4', event_type: 'a', occurred_at: new Date(Date.now() + 10 * 60 * 1000).toISOString(), status: 'IDLE' } },
+        { name: 'activity.title > 160', body: { event_id: 'e5', event_type: 'a', occurred_at: new Date().toISOString(), status: 'IDLE', activity: { title: 't'.repeat(161) } } },
+        { name: 'report.pending_items > 50', body: { event_id: 'e6', event_type: 'a', occurred_at: new Date().toISOString(), status: 'IDLE', report: { summary: 'ok', pending_items: Array.from({ length: 51 }, () => 'item') } } },
+        { name: 'field asing', body: { event_id: 'e7', event_type: 'a', occurred_at: new Date().toISOString(), status: 'IDLE', extraField: true } },
+        { name: 'tipe salah pada status', body: { event_id: 'e8', event_type: 'a', occurred_at: new Date().toISOString(), status: 123 } },
+        { name: 'body kosong', body: {} },
+      ];
+
+      for (const row of invalidPayloads) {
+        const res = await request(app.getHttpServer())
+          .post('/api/v1/webhooks/agent-events')
+          .set('Authorization', `Bearer ${tokenA2}`)
+          .send(row.body);
+        expect(res.status, `Validasi gagal untuk: ${row.name}`).toBe(400);
+      }
+
+      const nonJsonRes = await request(app.getHttpServer())
+        .post('/api/v1/webhooks/agent-events')
+        .set('Authorization', `Bearer ${tokenA2}`)
+        .set('Content-Type', 'application/json')
+        .send('bukan-json{');
+      expect(nonJsonRes.status, 'Validasi gagal untuk: body bukan JSON').toBe(400);
+
+      expect(fakeActivities.length).toBe(activitiesBeforeValidation);
+
+      // 7. Payload terlalu besar (> 100kb) -> 413
+      await request(app.getHttpServer())
+        .post('/api/v1/webhooks/agent-events')
+        .set('Authorization', `Bearer ${tokenA2}`)
+        .send({
+          event_id: 'evt_too_large',
+          event_type: 'agent.activity.updated',
+          occurred_at: new Date().toISOString(),
+          status: 'WORKING',
+          report: { summary: 'a'.repeat(120 * 1024) },
+        })
+        .expect(413);
+
+      // 8. Tidak ada token atau isi laporan di output log
+      const allLogs = [
+        ...logSpy.mock.calls.flat(),
+        ...warnSpy.mock.calls.flat(),
+        ...errorSpy.mock.calls.flat(),
+      ]
+        .map((v) => String(v))
+        .join('\n');
+      expect(allLogs).not.toContain(tokenA1);
+      expect(allLogs).not.toContain(rotatedToken);
+      expect(allLogs).not.toContain('Rahasia isi laporan');
+      expect(allLogs).not.toContain('Ringkasan laporan rahasia');
+    } finally {
+      logSpy.mockRestore();
+      warnSpy.mockRestore();
+      errorSpy.mockRestore();
+    }
   }, 30000);
 });

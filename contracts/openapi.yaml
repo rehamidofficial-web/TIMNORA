@@ -840,19 +840,12 @@ paths:
         '403': { description: Hanya OWNER atau ADMIN yang dapat merotasi koneksi }
         '404': { description: Workspace, agen, atau koneksi tidak ditemukan }
         '409': { description: Koneksi sudah dicabut dan tidak dapat dirotasi }
-  /webhooks/agents/{connectionId}:
+  /webhooks/agent-events:
     post:
       summary: Menerima event dari agen eksternal
-      description: Autentikasi menggunakan secret koneksi melalui header X-Timnora-Token. Terapkan rate limit, validasi payload, dan idempotensi event_id.
-      parameters:
-        - in: path
-          name: connectionId
-          required: true
-          schema: { type: string }
-        - in: header
-          name: X-Timnora-Token
-          required: true
-          schema: { type: string }
+      description: Autentikasi menggunakan token koneksi melalui header Authorization Bearer. Tidak memakai JWT pengguna.
+      security:
+        - webhookBearerAuth: []
       requestBody:
         required: true
         content:
@@ -860,22 +853,70 @@ paths:
             schema:
               type: object
               required: [event_id, event_type, occurred_at, status]
+              additionalProperties: false
               properties:
-                event_id: { type: string, maxLength: 120 }
-                event_type: { type: string, maxLength: 80 }
+                event_id: { type: string, minLength: 1, maxLength: 128 }
+                event_type: { type: string, minLength: 1, maxLength: 80 }
                 occurred_at: { type: string, format: date-time }
-                agent_external_id: { type: string, maxLength: 120 }
-                status: { type: string, enum: [IDLE, WORKING, WAITING, COMPLETED, ERROR, OFFLINE] }
-                activity: { type: object }
-                report: { type: object }
+                agent_external_id: { type: string, minLength: 1, maxLength: 120 }
+                status: { type: string, enum: [IDLE, WORKING, WAITING, COMPLETED, ERROR] }
+                activity:
+                  type: object
+                  required: [title]
+                  additionalProperties: false
+                  properties:
+                    title: { type: string, minLength: 1, maxLength: 160 }
+                    description: { type: string, nullable: true, maxLength: 2000 }
+                    activity_type: { type: string, minLength: 1, maxLength: 80 }
+                    started_at: { type: string, format: date-time, nullable: true }
+                    completed_at: { type: string, format: date-time, nullable: true }
+                report:
+                  type: object
+                  required: [summary]
+                  additionalProperties: false
+                  properties:
+                    summary: { type: string, minLength: 1, maxLength: 4000 }
+                    pending_items:
+                      type: array
+                      maxItems: 50
+                      items: { type: string, minLength: 1, maxLength: 500 }
+                    urgent_items:
+                      type: array
+                      maxItems: 50
+                      items: { type: string, minLength: 1, maxLength: 500 }
+                    metrics:
+                      type: array
+                      maxItems: 50
+                      items:
+                        type: object
+                        required: [label, value]
+                        additionalProperties: false
+                        properties:
+                          label: { type: string, minLength: 1, maxLength: 100 }
+                          value: { type: string, minLength: 1, maxLength: 200 }
       responses:
-        '202': { description: Event diterima atau sudah pernah diproses }
+        '200':
+          description: Event diterima atau duplikat
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [accepted, event_id, duplicate]
+                properties:
+                  accepted: { type: boolean }
+                  event_id: { type: string }
+                  duplicate: { type: boolean }
         '400': { description: Payload tidak valid }
         '401': { description: Token koneksi tidak valid }
-        '429': { description: Rate limit tercapai }
+        '403': { description: Identitas agent tidak cocok }
+        '413': { description: Ukuran payload melebihi batas }
 components:
   securitySchemes:
     bearerAuth:
       type: http
       scheme: bearer
       bearerFormat: JWT
+    webhookBearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: ConnectionToken
