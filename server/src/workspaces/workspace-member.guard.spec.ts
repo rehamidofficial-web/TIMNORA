@@ -39,7 +39,7 @@ describe('WorkspaceMemberGuard', () => {
       workspaceMember: { findUnique: vi.fn().mockResolvedValue(membership) },
     } as unknown as PrismaService;
     const request: WorkspaceRequest = {
-      user: { id: userId, email: 'a@example.com' },
+      user: { id: userId, email: 'a@example.com', name: 'User A' },
       params: { workspaceId: validWorkspaceId },
     };
     const { context, reflector } = createContext(request, ['OWNER', 'ADMIN']);
@@ -61,7 +61,7 @@ describe('WorkspaceMemberGuard', () => {
       },
     } as unknown as PrismaService;
     const request: WorkspaceRequest = {
-      user: { id: userId, email: 'a@example.com' },
+      user: { id: userId, email: 'a@example.com', name: 'User A' },
       params: { workspaceId: validWorkspaceId },
     };
     const { context, reflector } = createContext(request, ['OWNER', 'ADMIN']);
@@ -75,7 +75,7 @@ describe('WorkspaceMemberGuard', () => {
       workspaceMember: { findUnique: vi.fn().mockResolvedValue(null) },
     } as unknown as PrismaService;
     const request: WorkspaceRequest = {
-      user: { id: userId, email: 'a@example.com' },
+      user: { id: userId, email: 'a@example.com', name: 'User A' },
       params: { workspaceId: validWorkspaceId },
     };
     const { context, reflector } = createContext(request);
@@ -89,7 +89,7 @@ describe('WorkspaceMemberGuard', () => {
       workspaceMember: { findUnique: vi.fn() },
     } as unknown as PrismaService;
     const request: WorkspaceRequest = {
-      user: { id: userId, email: 'a@example.com' },
+      user: { id: userId, email: 'a@example.com', name: 'User A' },
       params: { workspaceId: 'bukan-uuid' },
     };
     const { context, reflector } = createContext(request);
