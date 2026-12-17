@@ -746,17 +746,100 @@ paths:
         '401': { description: Token tidak valid atau tidak ditemukan }
         '403': { description: Hanya OWNER atau ADMIN yang dapat menghapus agen }
         '404': { description: Workspace atau agen tidak ditemukan }
-  /agents/{agentId}/connections:
+  /workspaces/{workspaceId}/agents/{agentId}/connections:
     post:
-      summary: Membuat webhook connection. Secret hanya dikembalikan satu kali.
+      summary: Membuat webhook connection. Token rahasia hanya dikembalikan satu kali.
       security: [{ bearerAuth: [] }]
       parameters:
         - in: path
+          name: workspaceId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: path
           name: agentId
           required: true
-          schema: { type: string }
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string, maxLength: 100 }
       responses:
-        '201': { description: Koneksi dibuat dan secret ditampilkan satu kali }
+        '201':
+          description: Koneksi dibuat dan token ditampilkan satu kali (header Cache-Control no-store)
+        '400': { description: ID bukan UUID atau payload tidak valid }
+        '401': { description: Token tidak valid atau tidak ditemukan }
+        '403': { description: Hanya OWNER atau ADMIN yang dapat membuat koneksi }
+        '404': { description: Workspace atau agen tidak ditemukan }
+    get:
+      summary: Daftar koneksi agen (tanpa token atau secretHash)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: path
+          name: workspaceId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: path
+          name: agentId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200': { description: Daftar koneksi agen }
+        '400': { description: ID bukan UUID }
+        '401': { description: Token tidak valid atau tidak ditemukan }
+        '403': { description: Hanya OWNER atau ADMIN yang dapat melihat koneksi }
+        '404': { description: Workspace atau agen tidak ditemukan }
+  /workspaces/{workspaceId}/agents/{agentId}/connections/{connectionId}/revoke:
+    post:
+      summary: Mencabut koneksi webhook secara idempotent
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: path
+          name: workspaceId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: path
+          name: agentId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: path
+          name: connectionId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200': { description: Koneksi dicabut (atau sudah berstatus REVOKED) }
+        '400': { description: ID bukan UUID }
+        '401': { description: Token tidak valid atau tidak ditemukan }
+        '403': { description: Hanya OWNER atau ADMIN yang dapat mencabut koneksi }
+        '404': { description: Workspace, agen, atau koneksi tidak ditemukan }
+  /workspaces/{workspaceId}/agents/{agentId}/connections/{connectionId}/rotate:
+    post:
+      summary: Merotasi token koneksi (mencabut koneksi lama dan membuat koneksi aktif baru)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: path
+          name: workspaceId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: path
+          name: agentId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: path
+          name: connectionId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '201':
+          description: Koneksi baru dibuat dengan token baru (header Cache-Control no-store)
+        '400': { description: ID bukan UUID }
+        '401': { description: Token tidak valid atau tidak ditemukan }
+        '403': { description: Hanya OWNER atau ADMIN yang dapat merotasi koneksi }
+        '404': { description: Workspace, agen, atau koneksi tidak ditemukan }
+        '409': { description: Koneksi sudah dicabut dan tidak dapat dirotasi }
   /webhooks/agents/{connectionId}:
     post:
       summary: Menerima event dari agen eksternal

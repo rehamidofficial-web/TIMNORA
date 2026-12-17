@@ -117,3 +117,21 @@ export interface WorkspaceDto {
   createdAt: string;
   updatedAt: string;
 }
+
+// Asal: model AgentConnection di prisma/schema.prisma (tanpa secretHash)
+export interface AgentConnectionDto {
+  id: string;
+  agentId: string;
+  connectionType: ConnectionType;
+  name: string;
+  tokenPrefix: string;
+  status: ConnectionStatus;
+  lastConnectedAt: string | null;
+  revokedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreatedAgentConnectionDto extends AgentConnectionDto {
+  token: string;
+}

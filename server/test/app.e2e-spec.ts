@@ -6,6 +6,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import request from 'supertest';
 import { App } from 'supertest/types.js';
 import { AppModule } from './../src/app.module.js';
+import { ConnectionsService } from './../src/connections/connections.service.js';
 import { PrismaService } from './../src/prisma/prisma.service.js';
 
 interface FakeUser {
@@ -70,6 +71,20 @@ interface FakeAgent {
   updatedAt: Date;
 }
 
+interface FakeAgentConnection {
+  id: string;
+  agentId: string;
+  connectionType: 'WEBHOOK' | 'API';
+  name: string;
+  tokenPrefix: string;
+  secretHash: string;
+  status: 'ACTIVE' | 'REVOKED' | 'DISABLED';
+  lastConnectedAt: Date | null;
+  revokedAt: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
 function createFakePrisma() {
   const users: FakeUser[] = [];
   const workspaces: FakeWorkspace[] = [];
@@ -77,14 +92,16 @@ function createFakePrisma() {
   const offices: FakeOffice[] = [];
   const rooms: FakeOfficeRoom[] = [];
   const agents: FakeAgent[] = [];
+  const connections: FakeAgentConnection[] = [];
 
   const client = {
     $connect: async () => undefined,
     $disconnect: async () => undefined,
     $queryRaw: async () => [{ '?column?': 1 }],
-    $transaction: async <T>(fn: (tx: typeof client) => Promise<T>): Promise<T> => {
+    $transaction: async <T>(fn: (tx: any) => Promise<T>): Promise<T> => {
       const wsSnapshot = [...workspaces];
       const memSnapshot = [...memberships];
+      const connSnapshot = connections.map((c) => ({ ...c }));
       try {
         return await fn(client);
       } catch (err) {
@@ -92,6 +109,8 @@ function createFakePrisma() {
         workspaces.push(...wsSnapshot);
         memberships.length = 0;
         memberships.push(...memSnapshot);
+        connections.length = 0;
+        connections.push(...connSnapshot);
         throw err;
       }
     },
@@ -490,12 +509,119 @@ function createFakePrisma() {
         const idx = agents.findIndex((a) => a.id === where.id);
         if (idx === -1) throw new Error('Not found');
         const [removed] = agents.splice(idx, 1);
+        for (let i = connections.length - 1; i >= 0; i -= 1) {
+          if (connections[i].agentId === removed.id) {
+            connections.splice(i, 1);
+          }
+        }
         return removed;
+      },
+    },
+    agentConnection: {
+      create: async ({
+        data,
+        select,
+      }: {
+        data: {
+          agentId: string;
+          name: string;
+          tokenPrefix: string;
+          secretHash: string;
+          status?: 'ACTIVE' | 'REVOKED' | 'DISABLED';
+          connectionType?: 'WEBHOOK' | 'API';
+        };
+        select?: Record<string, boolean>;
+      }) => {
+        const now = new Date();
+        const record: FakeAgentConnection = {
+          id: randomUUID(),
+          agentId: data.agentId,
+          connectionType: data.connectionType ?? 'WEBHOOK',
+          name: data.name,
+          tokenPrefix: data.tokenPrefix,
+          secretHash: data.secretHash,
+          status: data.status ?? 'ACTIVE',
+          lastConnectedAt: null,
+          revokedAt: null,
+          createdAt: now,
+          updatedAt: now,
+        };
+        connections.push(record);
+        if (!select) return record;
+        return Object.fromEntries(Object.entries(record).filter(([k]) => select[k]));
+      },
+      findMany: async ({
+        where,
+        orderBy,
+        select,
+      }: {
+        where: { agentId?: string };
+        orderBy?: { createdAt?: 'asc' | 'desc' };
+        select?: Record<string, boolean>;
+      }) => {
+        let list = connections.filter((c) => (where.agentId ? c.agentId === where.agentId : true));
+        if (orderBy?.createdAt === 'desc') {
+          list = [...list].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+        } else if (orderBy?.createdAt === 'asc') {
+          list = [...list].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+        }
+        if (!select) return list;
+        return list.map((item) => Object.fromEntries(Object.entries(item).filter(([k]) => select[k])));
+      },
+      findFirst: async ({
+        where,
+        select,
+      }: {
+        where: { id?: string; agentId?: string; tokenPrefix?: string };
+        select?: Record<string, unknown>;
+      }) => {
+        const found = connections.find(
+          (c) =>
+            (where.id === undefined || c.id === where.id) &&
+            (where.agentId === undefined || c.agentId === where.agentId) &&
+            (where.tokenPrefix === undefined || c.tokenPrefix === where.tokenPrefix),
+        );
+        if (!found) return null;
+        if (!select) return found;
+        const result: Record<string, unknown> = {};
+        for (const [k, v] of Object.entries(select)) {
+          if (k === 'agent' && v && typeof v === 'object') {
+            const ag = agents.find((a) => a.id === found.agentId);
+            const off = ag ? offices.find((o) => o.id === ag.officeId) : undefined;
+            result.agent = ag
+              ? {
+                  officeId: ag.officeId,
+                  office: off ? { workspaceId: off.workspaceId } : undefined,
+                }
+              : null;
+          } else if (v) {
+            result[k] = (found as unknown as Record<string, unknown>)[k];
+          }
+        }
+        return result;
+      },
+      update: async ({
+        where,
+        data,
+        select,
+      }: {
+        where: { id: string };
+        data: { status?: 'ACTIVE' | 'REVOKED' | 'DISABLED'; revokedAt?: Date | null; lastConnectedAt?: Date | null };
+        select?: Record<string, boolean>;
+      }) => {
+        const conn = connections.find((c) => c.id === where.id);
+        if (!conn) throw new Error('Not found');
+        if (data.status !== undefined) conn.status = data.status;
+        if (data.revokedAt !== undefined) conn.revokedAt = data.revokedAt;
+        if (data.lastConnectedAt !== undefined) conn.lastConnectedAt = data.lastConnectedAt;
+        conn.updatedAt = new Date();
+        if (!select) return conn;
+        return Object.fromEntries(Object.entries(conn).filter(([k]) => select[k]));
       },
     },
   };
 
-  return { client, memberships, offices, rooms, agents };
+  return { client, memberships, offices, rooms, agents, connections };
 }
 
 describe('App (e2e)', () => {
@@ -504,6 +630,7 @@ describe('App (e2e)', () => {
   let fakeOffices: FakeOffice[];
   let fakeRooms: FakeOfficeRoom[];
   let fakeAgents: FakeAgent[];
+  let fakeConnections: FakeAgentConnection[];
 
   beforeEach(async () => {
     const fake = createFakePrisma();
@@ -511,6 +638,7 @@ describe('App (e2e)', () => {
     fakeOffices = fake.offices;
     fakeRooms = fake.rooms;
     fakeAgents = fake.agents;
+    fakeConnections = fake.connections;
 
     const moduleFixture: TestingModule = await Test.createTestingModule({
       imports: [AppModule],
@@ -1552,6 +1680,12 @@ describe('App (e2e)', () => {
       .send({ officeId: office.body.id, roomId: room.body.id, name: 'Sec Agent', role: 'QA' })
       .expect(201);
 
+    const connection = await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${ws.body.id}/agents/${agent.body.id}/connections`)
+      .set('Authorization', `Bearer ${owner.token}`)
+      .send({ name: 'Sec Connection' })
+      .expect(201);
+
     type RoleKey = 'OWNER' | 'ADMIN' | 'MEMBER' | 'VIEWER' | 'OUTSIDER' | 'ANON';
     const tokens: Record<RoleKey, string | null> = {
       OWNER: owner.token,
@@ -1565,7 +1699,13 @@ describe('App (e2e)', () => {
     interface SecurityRow {
       routeKey: string;
       method: 'get' | 'post' | 'patch' | 'delete';
-      buildPath: (ids: { wsId: string; officeId: string; roomId: string; agentId: string }) => string;
+      buildPath: (ids: {
+        wsId: string;
+        officeId: string;
+        roomId: string;
+        agentId: string;
+        connectionId: string;
+      }) => string;
       body?: Record<string, unknown>;
       expected: Record<RoleKey, number>;
     }
@@ -1720,6 +1860,40 @@ describe('App (e2e)', () => {
         expected: writeDeleteExpected,
       },
       {
+        routeKey: 'POST /api/v1/workspaces/:workspaceId/agents/:agentId/connections',
+        method: 'post',
+        buildPath: ({ wsId, agentId }) => `/api/v1/workspaces/${wsId}/agents/${agentId}/connections`,
+        body: { name: 'Table Conn' },
+        expected: writeCreateExpected,
+      },
+      {
+        routeKey: 'GET /api/v1/workspaces/:workspaceId/agents/:agentId/connections',
+        method: 'get',
+        buildPath: ({ wsId, agentId }) => `/api/v1/workspaces/${wsId}/agents/${agentId}/connections`,
+        expected: {
+          OWNER: 200,
+          ADMIN: 200,
+          MEMBER: 403,
+          VIEWER: 403,
+          OUTSIDER: 404,
+          ANON: 401,
+        },
+      },
+      {
+        routeKey: 'POST /api/v1/workspaces/:workspaceId/agents/:agentId/connections/:connectionId/revoke',
+        method: 'post',
+        buildPath: ({ wsId, agentId, connectionId }) =>
+          `/api/v1/workspaces/${wsId}/agents/${agentId}/connections/${connectionId}/revoke`,
+        expected: writeUpdateExpected,
+      },
+      {
+        routeKey: 'POST /api/v1/workspaces/:workspaceId/agents/:agentId/connections/:connectionId/rotate',
+        method: 'post',
+        buildPath: ({ wsId, agentId, connectionId }) =>
+          `/api/v1/workspaces/${wsId}/agents/${agentId}/connections/${connectionId}/rotate`,
+        expected: writeCreateExpected,
+      },
+      {
         routeKey: 'DELETE /api/v1/workspaces/:workspaceId',
         method: 'delete',
         buildPath: ({ wsId }) => `/api/v1/workspaces/${wsId}`,
@@ -1742,7 +1916,20 @@ describe('App (e2e)', () => {
           officeId: office.body.id as string,
           roomId: room.body.id as string,
           agentId: agent.body.id as string,
+          connectionId: connection.body.id as string,
         };
+
+        if (
+          row.routeKey === 'POST /api/v1/workspaces/:workspaceId/agents/:agentId/connections/:connectionId/rotate' &&
+          (role === 'ADMIN' || role === 'OWNER')
+        ) {
+          const tempConn = await request(app.getHttpServer())
+            .post(`/api/v1/workspaces/${ws.body.id}/agents/${agent.body.id}/connections`)
+            .set('Authorization', `Bearer ${owner.token}`)
+            .send({ name: 'Temp Rotate Conn' })
+            .expect(201);
+          targetIds = { ...targetIds, connectionId: tempConn.body.id };
+        }
 
         // Untuk DELETE yang sukses (ADMIN/OWNER), buat resource baru agar tidak mengganggu sel lain
         if (row.method === 'delete' && (role === 'ADMIN' || role === 'OWNER') && row.expected[role] === 204) {
@@ -1974,5 +2161,168 @@ describe('App (e2e)', () => {
       .get('/api/v1/auth/me')
       .set('Authorization', `Bearer ${ghostToken}`)
       .expect(401);
+  }, 30000);
+
+  it('menangani AgentConnection: buat, daftar tanpa rahasia, revoke idempotent, rotate, isolasi, onDelete, dan verifyToken', async () => {
+    const userA = await registerAndLogin('Conn User A', 'conn-a@example.com');
+    const userB = await registerAndLogin('Conn User B', 'conn-b@example.com');
+
+    const wsA = await request(app.getHttpServer())
+      .post('/api/v1/workspaces')
+      .set('Authorization', `Bearer ${userA.token}`)
+      .send({ name: 'Conn WS A' })
+      .expect(201);
+
+    const wsA2 = await request(app.getHttpServer())
+      .post('/api/v1/workspaces')
+      .set('Authorization', `Bearer ${userA.token}`)
+      .send({ name: 'Conn WS A2' })
+      .expect(201);
+
+    const wsB = await request(app.getHttpServer())
+      .post('/api/v1/workspaces')
+      .set('Authorization', `Bearer ${userB.token}`)
+      .send({ name: 'Conn WS B' })
+      .expect(201);
+
+    const officeA = await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${wsA.body.id}/offices`)
+      .set('Authorization', `Bearer ${userA.token}`)
+      .send({ name: 'Conn Office A' })
+      .expect(201);
+
+    const agentA1 = await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${wsA.body.id}/agents`)
+      .set('Authorization', `Bearer ${userA.token}`)
+      .send({ officeId: officeA.body.id, name: 'Conn Agent A1', role: 'Ops' })
+      .expect(201);
+
+    const agentA2 = await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${wsA.body.id}/agents`)
+      .set('Authorization', `Bearer ${userA.token}`)
+      .send({ officeId: officeA.body.id, name: 'Conn Agent A2', role: 'QA' })
+      .expect(201);
+
+    // 1. Buat koneksi: kembalikan token sekali + Cache-Control no-store, tanpa secretHash
+    const createRes = await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${wsA.body.id}/agents/${agentA1.body.id}/connections`)
+      .set('Authorization', `Bearer ${userA.token}`)
+      .send({ name: 'Webhook Utama' })
+      .expect(201);
+
+    expect(createRes.headers['cache-control']).toBe('no-store');
+    expect(createRes.body.token).toMatch(/^tmn_[A-Za-z0-9_-]{43}$/);
+    expect(createRes.body.tokenPrefix).toBe(createRes.body.token.slice(0, 12));
+    expect(createRes.body.status).toBe('ACTIVE');
+    expect(createRes.body.secretHash).toBeUndefined();
+
+    const stored1 = fakeConnections.find((c) => c.id === createRes.body.id);
+    expect(stored1).toBeDefined();
+    expect(stored1!.secretHash).not.toBe(createRes.body.token);
+    expect(stored1!.secretHash).toMatch(/^[0-9a-f]{64}$/);
+
+    // 2. Daftar koneksi: tidak boleh mengandung token maupun secretHash
+    const listRes = await request(app.getHttpServer())
+      .get(`/api/v1/workspaces/${wsA.body.id}/agents/${agentA1.body.id}/connections`)
+      .set('Authorization', `Bearer ${userA.token}`)
+      .expect(200);
+
+    expect(listRes.body).toHaveLength(1);
+    expect(listRes.body[0].id).toBe(createRes.body.id);
+    expect(listRes.body[0].token).toBeUndefined();
+    expect(listRes.body[0].secretHash).toBeUndefined();
+
+    // 3. verifyToken: valid -> VerifiedConnection & lastConnectedAt terisi; gagal -> null seragam
+    const connectionsService = app.get(ConnectionsService);
+    const verified = await connectionsService.verifyToken(createRes.body.token);
+    expect(verified).toEqual({
+      connectionId: createRes.body.id,
+      agentId: agentA1.body.id,
+      officeId: officeA.body.id,
+      workspaceId: wsA.body.id,
+    });
+    expect(stored1!.lastConnectedAt).toBeInstanceOf(Date);
+
+    expect(await connectionsService.verifyToken('bukan-token')).toBeNull();
+    expect(await connectionsService.verifyToken(`tmn_${'a'.repeat(43)}`)).toBeNull();
+    const tampered =
+      createRes.body.token.slice(0, -1) + (createRes.body.token.at(-1) === 'a' ? 'b' : 'a');
+    expect(await connectionsService.verifyToken(tampered)).toBeNull();
+
+    // 4. Rotate: cabut koneksi lama, buat koneksi aktif baru dengan Cache-Control no-store
+    const rotateRes = await request(app.getHttpServer())
+      .post(
+        `/api/v1/workspaces/${wsA.body.id}/agents/${agentA1.body.id}/connections/${createRes.body.id}/rotate`,
+      )
+      .set('Authorization', `Bearer ${userA.token}`)
+      .expect(201);
+
+    expect(rotateRes.headers['cache-control']).toBe('no-store');
+    expect(rotateRes.body.id).not.toBe(createRes.body.id);
+    expect(rotateRes.body.token).toMatch(/^tmn_[A-Za-z0-9_-]{43}$/);
+    expect(rotateRes.body.token).not.toBe(createRes.body.token);
+    expect(rotateRes.body.status).toBe('ACTIVE');
+    expect(rotateRes.body.secretHash).toBeUndefined();
+
+    // Token lama sudah dicabut -> verifyToken mengembalikan null
+    expect(await connectionsService.verifyToken(createRes.body.token)).toBeNull();
+    // Token baru aktif
+    const verifiedNew = await connectionsService.verifyToken(rotateRes.body.token);
+    expect(verifiedNew?.connectionId).toBe(rotateRes.body.id);
+
+    // Rotate pada koneksi yang sudah REVOKED -> 409 Conflict
+    await request(app.getHttpServer())
+      .post(
+        `/api/v1/workspaces/${wsA.body.id}/agents/${agentA1.body.id}/connections/${createRes.body.id}/rotate`,
+      )
+      .set('Authorization', `Bearer ${userA.token}`)
+      .expect(409);
+
+    // 5. Revoke idempotent (2x -> tetap 200 REVOKED)
+    const revoke1 = await request(app.getHttpServer())
+      .post(
+        `/api/v1/workspaces/${wsA.body.id}/agents/${agentA1.body.id}/connections/${rotateRes.body.id}/revoke`,
+      )
+      .set('Authorization', `Bearer ${userA.token}`)
+      .expect(200);
+    expect(revoke1.body.status).toBe('REVOKED');
+    expect(revoke1.body.revokedAt).toBeTruthy();
+
+    const revoke2 = await request(app.getHttpServer())
+      .post(
+        `/api/v1/workspaces/${wsA.body.id}/agents/${agentA1.body.id}/connections/${rotateRes.body.id}/revoke`,
+      )
+      .set('Authorization', `Bearer ${userA.token}`)
+      .expect(200);
+    expect(revoke2.body.status).toBe('REVOKED');
+    expect(revoke2.body.revokedAt).toBe(revoke1.body.revokedAt);
+
+    // 6. Isolasi antar agent, antar workspace, dan antar pengguna
+    await request(app.getHttpServer())
+      .post(
+        `/api/v1/workspaces/${wsA.body.id}/agents/${agentA2.body.id}/connections/${rotateRes.body.id}/revoke`,
+      )
+      .set('Authorization', `Bearer ${userA.token}`)
+      .expect(404);
+
+    await request(app.getHttpServer())
+      .get(`/api/v1/workspaces/${wsA2.body.id}/agents/${agentA1.body.id}/connections`)
+      .set('Authorization', `Bearer ${userA.token}`)
+      .expect(404);
+
+    await request(app.getHttpServer())
+      .get(`/api/v1/workspaces/${wsA.body.id}/agents/${agentA1.body.id}/connections`)
+      .set('Authorization', `Bearer ${userB.token}`)
+      .expect(404);
+
+    expect(wsB.body.id).toBeTruthy();
+
+    // 7. onDelete cascade: hapus agent -> koneksi ikut terhapus
+    expect(fakeConnections.some((c) => c.agentId === agentA1.body.id)).toBe(true);
+    await request(app.getHttpServer())
+      .delete(`/api/v1/workspaces/${wsA.body.id}/agents/${agentA1.body.id}`)
+      .set('Authorization', `Bearer ${userA.token}`)
+      .expect(204);
+    expect(fakeConnections.some((c) => c.agentId === agentA1.body.id)).toBe(false);
   }, 30000);
 });

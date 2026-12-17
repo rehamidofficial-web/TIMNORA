@@ -3,6 +3,7 @@ import { ConfigModule } from '@nestjs/config';
 import { createObserveModule } from '@nestjs/observe';
 import { AgentsModule } from './agents/agents.module.js';
 import { AuthModule } from './auth/auth.module.js';
+import { ConnectionsModule } from './connections/connections.module.js';
 import { HealthModule } from './health/health.module.js';
 import { OfficesModule } from './offices/offices.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
@@ -57,6 +58,7 @@ function validateEnv(config: Record<string, unknown>) {
     OfficesModule,
     RoomsModule,
     AgentsModule,
+    ConnectionsModule,
     HealthModule,
   ],
 })
