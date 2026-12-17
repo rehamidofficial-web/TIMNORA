@@ -196,7 +196,7 @@ export default function App() {
           </div>
         </div>
       )}
-      {!p.rec && (
+      {!p.rec && import.meta.env.VITE_SHOW_AUTH_PANEL === '1' && (
         <Suspense fallback={null}>
           <AuthPanel />
         </Suspense>

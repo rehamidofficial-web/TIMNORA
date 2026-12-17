@@ -1814,4 +1814,165 @@ describe('App (e2e)', () => {
       expect(tableKeys.has(route), `Rute ${route} belum ada di tabel keamanan!`).toBe(true);
     }
   }, 30000);
+
+  it('alur utuh dua pengguna: daftar, workspace, office, room, agent, isolasi B, dan hapus berantai', async () => {
+    const userA = await registerAndLogin('Pengguna A', 'flow-a@example.com');
+    const userB = await registerAndLogin('Pengguna B', 'flow-b@example.com');
+
+    // A: /auth/me benar
+    const meA = await request(app.getHttpServer())
+      .get('/api/v1/auth/me')
+      .set('Authorization', `Bearer ${userA.token}`)
+      .expect(200);
+    expect(meA.body.id).toBe(userA.id);
+    expect(meA.body.email).toBe('flow-a@example.com');
+
+    // A: buat workspace, office, room, agent di room itu
+    const wsRes = await request(app.getHttpServer())
+      .post('/api/v1/workspaces')
+      .set('Authorization', `Bearer ${userA.token}`)
+      .send({ name: 'Flow WS' })
+      .expect(201);
+    const wsId = wsRes.body.id as string;
+
+    const officeRes = await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${wsId}/offices`)
+      .set('Authorization', `Bearer ${userA.token}`)
+      .send({ name: 'Flow Office' })
+      .expect(201);
+    const officeId = officeRes.body.id as string;
+
+    const roomRes = await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${wsId}/offices/${officeId}/rooms`)
+      .set('Authorization', `Bearer ${userA.token}`)
+      .send({ name: 'Flow Room', roomType: 'work' })
+      .expect(201);
+    const roomId = roomRes.body.id as string;
+
+    const agentRes = await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${wsId}/agents`)
+      .set('Authorization', `Bearer ${userA.token}`)
+      .send({ name: 'Agent Satu', role: 'developer', officeId, roomId })
+      .expect(201);
+    const agentId = agentRes.body.id as string;
+    expect(agentRes.body.roomId).toBe(roomId);
+
+    // A: daftar agent dengan filter ?officeRoomId
+    const filteredAgents = await request(app.getHttpServer())
+      .get(`/api/v1/workspaces/${wsId}/agents?officeRoomId=${roomId}`)
+      .set('Authorization', `Bearer ${userA.token}`)
+      .expect(200);
+    expect(filteredAgents.body).toHaveLength(1);
+    expect(filteredAgents.body[0].id).toBe(agentId);
+
+    // A: ubah nama agent dan pindahkan agent ke tanpa room (null)
+    const renamedAgent = await request(app.getHttpServer())
+      .patch(`/api/v1/workspaces/${wsId}/agents/${agentId}`)
+      .set('Authorization', `Bearer ${userA.token}`)
+      .send({ name: 'Agent Satu Baru', roomId: null })
+      .expect(200);
+    expect(renamedAgent.body.name).toBe('Agent Satu Baru');
+    expect(renamedAgent.body.roomId).toBeNull();
+
+    // Kembalikan agent ke room untuk uji hapus berantai room -> agent.roomId null
+    await request(app.getHttpServer())
+      .patch(`/api/v1/workspaces/${wsId}/agents/${agentId}`)
+      .set('Authorization', `Bearer ${userA.token}`)
+      .send({ roomId })
+      .expect(200);
+
+    // B (bukan anggota): semua endpoint workspace, office, room, agent milik A -> 404
+    await request(app.getHttpServer()).get(`/api/v1/workspaces/${wsId}`).set('Authorization', `Bearer ${userB.token}`).expect(404);
+    await request(app.getHttpServer()).post(`/api/v1/workspaces/${wsId}/offices`).set('Authorization', `Bearer ${userB.token}`).send({ name: 'Hack' }).expect(404);
+    await request(app.getHttpServer()).get(`/api/v1/workspaces/${wsId}/offices/${officeId}`).set('Authorization', `Bearer ${userB.token}`).expect(404);
+    await request(app.getHttpServer()).get(`/api/v1/workspaces/${wsId}/offices/${officeId}/rooms/${roomId}`).set('Authorization', `Bearer ${userB.token}`).expect(404);
+    await request(app.getHttpServer()).get(`/api/v1/workspaces/${wsId}/agents/${agentId}`).set('Authorization', `Bearer ${userB.token}`).expect(404);
+
+    // Hapus berantai 1: hapus room -> agent tetap ada dengan roomId null
+    await request(app.getHttpServer())
+      .delete(`/api/v1/workspaces/${wsId}/offices/${officeId}/rooms/${roomId}`)
+      .set('Authorization', `Bearer ${userA.token}`)
+      .expect(204);
+    await request(app.getHttpServer())
+      .get(`/api/v1/workspaces/${wsId}/offices/${officeId}/rooms/${roomId}`)
+      .set('Authorization', `Bearer ${userA.token}`)
+      .expect(404);
+    const agentAfterRoomDel = await request(app.getHttpServer())
+      .get(`/api/v1/workspaces/${wsId}/agents/${agentId}`)
+      .set('Authorization', `Bearer ${userA.token}`)
+      .expect(200);
+    expect(agentAfterRoomDel.body.roomId).toBeNull();
+
+    // Hapus berantai 2: hapus office -> agent dan room di dalamnya hilang (404)
+    await request(app.getHttpServer())
+      .delete(`/api/v1/workspaces/${wsId}/offices/${officeId}`)
+      .set('Authorization', `Bearer ${userA.token}`)
+      .expect(204);
+    await request(app.getHttpServer())
+      .get(`/api/v1/workspaces/${wsId}/offices/${officeId}`)
+      .set('Authorization', `Bearer ${userA.token}`)
+      .expect(404);
+    await request(app.getHttpServer())
+      .get(`/api/v1/workspaces/${wsId}/agents/${agentId}`)
+      .set('Authorization', `Bearer ${userA.token}`)
+      .expect(404);
+
+    // Hapus berantai 3: hapus workspace -> workspace hilang (404)
+    await request(app.getHttpServer())
+      .delete(`/api/v1/workspaces/${wsId}`)
+      .set('Authorization', `Bearer ${userA.token}`)
+      .expect(204);
+    await request(app.getHttpServer())
+      .get(`/api/v1/workspaces/${wsId}`)
+      .set('Authorization', `Bearer ${userA.token}`)
+      .expect(404);
+  }, 30000);
+
+  it('keamanan autentikasi: email dobel, password pendek, 401 seragam, dan token tidak valid', async () => {
+    await registerAndLogin('Auth User', 'auth-sec@example.com');
+
+    // Email dobel -> 409
+    await request(app.getHttpServer())
+      .post('/api/v1/auth/register')
+      .send({ name: 'Auth User 2', email: 'auth-sec@example.com', password: 'PasswordKuat123!' })
+      .expect(409);
+
+    // Kata sandi < 10 karakter -> 400
+    await request(app.getHttpServer())
+      .post('/api/v1/auth/register')
+      .send({ name: 'Short Pass', email: 'short@example.com', password: 'short123' })
+      .expect(400);
+
+    // Kata sandi salah vs email tidak dikenal -> 401 dengan pesan SAMA
+    const wrongPass = await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ email: 'auth-sec@example.com', password: 'SalahPassword123!' })
+      .expect(401);
+    const unknownEmail = await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ email: 'tidak-ada@example.com', password: 'PasswordKuat123!' })
+      .expect(401);
+    expect(wrongPass.body.message).toBe(unknownEmail.body.message);
+
+    // Tanpa token -> 401
+    await request(app.getHttpServer()).get('/api/v1/auth/me').expect(401);
+
+    // Token dengan tanda tangan rusak -> 401
+    await request(app.getHttpServer())
+      .get('/api/v1/auth/me')
+      .set('Authorization', 'Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjMifQ.rusak')
+      .expect(401);
+
+    // Token milik pengguna yang sudah tidak ada -> 401
+    const jwtService = app.get(JwtService);
+    const configService = app.get(ConfigService);
+    const ghostToken = await jwtService.signAsync(
+      { sub: randomUUID(), email: 'ghost@example.com' },
+      { secret: configService.getOrThrow<string>('AUTH_SECRET') },
+    );
+    await request(app.getHttpServer())
+      .get('/api/v1/auth/me')
+      .set('Authorization', `Bearer ${ghostToken}`)
+      .expect(401);
+  }, 30000);
 });
