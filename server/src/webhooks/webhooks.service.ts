@@ -58,6 +58,22 @@ export class WebhooksService {
       throw new BadRequestException('occurred_at tidak boleh lebih dari 5 menit di masa depan');
     }
 
+    const existingActivity = await this.prisma.agentActivity.findFirst({
+      where: {
+        agentId: verified.agentId,
+        externalEventId: dto.event_id,
+      },
+      select: { id: true },
+    });
+
+    if (existingActivity) {
+      return {
+        accepted: true,
+        event_id: dto.event_id,
+        duplicate: true,
+      };
+    }
+
     try {
       await this.prisma.$transaction(async (tx) => {
         const agent = await tx.agent.findUnique({

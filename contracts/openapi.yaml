@@ -843,7 +843,12 @@ paths:
   /webhooks/agent-events:
     post:
       summary: Menerima event dari agen eksternal
-      description: Autentikasi menggunakan token koneksi melalui header Authorization Bearer. Tidak memakai JWT pengguna.
+      description: >
+        Autentikasi menggunakan token koneksi melalui header Authorization Bearer. Tidak memakai JWT pengguna.
+        Idempotency: kunci identitas event adalah `event_id` per agen (termasuk lintas koneksi setelah rotasi token).
+        Kebijakan "pertama menang": jika `event_id` yang sama dikirim ulang (baik identik maupun dengan isi berbeda),
+        server tetap mengembalikan HTTP 200 dengan `duplicate: true` tanpa mengubah status agen, `lastSeenAt`,
+        atau catatan aktivitas.
       security:
         - webhookBearerAuth: []
       requestBody:
@@ -856,7 +861,12 @@ paths:
               additionalProperties: false
               properties:
                 event_id: { type: string, minLength: 1, maxLength: 128 }
-                event_type: { type: string, minLength: 1, maxLength: 80 }
+                event_type:
+                  type: string
+                  minLength: 1
+                  maxLength: 80
+                  pattern: '^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*){1,3}$'
+                  description: Format 2-4 segmen huruf kecil/angka/underscore dipisah titik (mis. agent.activity.updated)
                 occurred_at: { type: string, format: date-time }
                 agent_external_id: { type: string, minLength: 1, maxLength: 120 }
                 status: { type: string, enum: [IDLE, WORKING, WAITING, COMPLETED, ERROR] }
@@ -896,14 +906,14 @@ paths:
                           value: { type: string, minLength: 1, maxLength: 200 }
       responses:
         '200':
-          description: Event diterima atau duplikat
+          description: Event diterima (duplicate=false) atau duplikat diabaikan (duplicate=true)
           content:
             application/json:
               schema:
                 type: object
                 required: [accepted, event_id, duplicate]
                 properties:
-                  accepted: { type: boolean }
+                  accepted: { type: boolean, enum: [true] }
                   event_id: { type: string }
                   duplicate: { type: boolean }
         '400': { description: Payload tidak valid }

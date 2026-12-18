@@ -7,9 +7,13 @@ import {
   IsNotEmpty,
   IsOptional,
   IsString,
+  Matches,
   MaxLength,
   ValidateNested,
 } from 'class-validator';
+
+export const WEBHOOK_EVENT_TYPE_MAX_LENGTH = 80;
+export const WEBHOOK_EVENT_TYPE_PATTERN = /^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*){1,3}$/;
 
 export const WEBHOOK_ALLOWED_AGENT_STATUSES = [
   'IDLE',
@@ -112,10 +116,12 @@ export class AgentWebhookDto {
   @MaxLength(128)
   event_id!: string;
 
-  @Transform(trimIfString)
   @IsString()
   @IsNotEmpty()
-  @MaxLength(80)
+  @MaxLength(WEBHOOK_EVENT_TYPE_MAX_LENGTH)
+  @Matches(WEBHOOK_EVENT_TYPE_PATTERN, {
+    message: 'event_type harus berupa segmen huruf kecil, angka, atau underscore yang dipisah titik (2-4 segmen)',
+  })
   event_type!: string;
 
   @IsISO8601({ strict: true })

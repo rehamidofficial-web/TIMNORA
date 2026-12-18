@@ -651,6 +651,19 @@ function createFakePrisma() {
       },
     },
     agentActivity: {
+      findFirst: async ({
+        where,
+      }: {
+        where: { agentId?: string; externalEventId?: string | null };
+      }) => {
+        return (
+          activities.find(
+            (a) =>
+              (where.agentId === undefined || a.agentId === where.agentId) &&
+              (where.externalEventId === undefined || a.externalEventId === where.externalEventId),
+          ) ?? null
+        );
+      },
       create: async ({
         data,
       }: {
@@ -2694,4 +2707,252 @@ describe('App (e2e)', () => {
       errorSpy.mockRestore();
     }
   }, 30000);
+
+  async function setupWebhookAgent(email: string, externalId = 'ext-t17-1') {
+    const user = await registerAndLogin('T17 Owner', email);
+    const ws = await request(app.getHttpServer())
+      .post('/api/v1/workspaces')
+      .set('Authorization', `Bearer ${user.token}`)
+      .send({ name: `WS ${email}` })
+      .expect(201);
+    const office = await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${ws.body.id}/offices`)
+      .set('Authorization', `Bearer ${user.token}`)
+      .send({ name: 'Office T17' })
+      .expect(201);
+    const agent = await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${ws.body.id}/agents`)
+      .set('Authorization', `Bearer ${user.token}`)
+      .send({ officeId: office.body.id, name: 'Agent T17', role: 'Worker', externalId })
+      .expect(201);
+    const conn = await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${ws.body.id}/agents/${agent.body.id}/connections`)
+      .set('Authorization', `Bearer ${user.token}`)
+      .send({ name: 'Conn T17' })
+      .expect(201);
+    return {
+      userToken: user.token,
+      workspaceId: ws.body.id as string,
+      agentId: agent.body.id as string,
+      connectionId: conn.body.id as string,
+      token: conn.body.token as string,
+    };
+  }
+
+  it('T17: laporan yang sama dikirim 2 kali -> pertama duplicate false, kedua duplicate true, aktivitas 1 baris', async () => {
+    const ctx = await setupWebhookAgent('t17-dup@example.com');
+    const payload = {
+      event_id: 'evt_t17_dup_1',
+      event_type: 'agent.activity.updated',
+      occurred_at: new Date().toISOString(),
+      status: 'WORKING',
+      activity: { title: 'Tugas T17' },
+    };
+
+    const first = await request(app.getHttpServer())
+      .post('/api/v1/webhooks/agent-events')
+      .set('Authorization', `Bearer ${ctx.token}`)
+      .send(payload)
+      .expect(200);
+    expect(first.body).toEqual({ accepted: true, event_id: 'evt_t17_dup_1', duplicate: false });
+
+    const second = await request(app.getHttpServer())
+      .post('/api/v1/webhooks/agent-events')
+      .set('Authorization', `Bearer ${ctx.token}`)
+      .send(payload)
+      .expect(200);
+    expect(second.body).toEqual({ accepted: true, event_id: 'evt_t17_dup_1', duplicate: true });
+    expect(fakeActivities.filter((a) => a.externalEventId === 'evt_t17_dup_1')).toHaveLength(1);
+  }, 20000);
+
+  it('T17: event_id sama dengan isi berbeda (status lain) -> duplicate true, status agent dan lastSeenAt tidak berubah', async () => {
+    const ctx = await setupWebhookAgent('t17-first-wins@example.com');
+    const firstTime = new Date(Date.now() - 60_000).toISOString();
+    const secondTime = new Date().toISOString();
+
+    await request(app.getHttpServer())
+      .post('/api/v1/webhooks/agent-events')
+      .set('Authorization', `Bearer ${ctx.token}`)
+      .send({
+        event_id: 'evt_t17_fw_1',
+        event_type: 'agent.activity.updated',
+        occurred_at: firstTime,
+        status: 'WORKING',
+      })
+      .expect(200);
+
+    const agentBefore = fakeAgents.find((a) => a.id === ctx.agentId)!;
+    const lastSeenBefore = agentBefore.lastSeenAt?.toISOString();
+
+    const dupRes = await request(app.getHttpServer())
+      .post('/api/v1/webhooks/agent-events')
+      .set('Authorization', `Bearer ${ctx.token}`)
+      .send({
+        event_id: 'evt_t17_fw_1',
+        event_type: 'agent.activity.completed',
+        occurred_at: secondTime,
+        status: 'COMPLETED',
+      })
+      .expect(200);
+
+    expect(dupRes.body).toEqual({ accepted: true, event_id: 'evt_t17_fw_1', duplicate: true });
+    const agentAfter = fakeAgents.find((a) => a.id === ctx.agentId)!;
+    expect(agentAfter.status).toBe('WORKING');
+    expect(agentAfter.lastSeenAt?.toISOString()).toBe(lastSeenBefore);
+    expect(fakeActivities.filter((a) => a.externalEventId === 'evt_t17_fw_1')).toHaveLength(1);
+  }, 20000);
+
+  it('T17: pengiriman bersamaan (Promise.all) 5 laporan identik -> tepat 1 baris aktivitas, tidak ada 500, tepat 1 duplicate false', async () => {
+    const ctx = await setupWebhookAgent('t17-race@example.com');
+    const payload = {
+      event_id: 'evt_t17_race_1',
+      event_type: 'agent.activity.updated',
+      occurred_at: new Date().toISOString(),
+      status: 'WORKING',
+    };
+
+    const responses = await Promise.all(
+      Array.from({ length: 5 }, () =>
+        request(app.getHttpServer())
+          .post('/api/v1/webhooks/agent-events')
+          .set('Authorization', `Bearer ${ctx.token}`)
+          .send(payload),
+      ),
+    );
+
+    expect(responses.every((r) => r.status === 200)).toBe(true);
+    const nonDuplicates = responses.filter((r) => r.body.duplicate === false);
+    const duplicates = responses.filter((r) => r.body.duplicate === true);
+    expect(nonDuplicates).toHaveLength(1);
+    expect(duplicates).toHaveLength(4);
+    expect(fakeActivities.filter((a) => a.externalEventId === 'evt_t17_race_1')).toHaveLength(1);
+  }, 20000);
+
+  it('T17: event_id sama pada token koneksi baru setelah rotate -> dianggap duplikat per agent', async () => {
+    const ctx = await setupWebhookAgent('t17-rotate@example.com');
+    const payload = {
+      event_id: 'evt_t17_rotate_1',
+      event_type: 'agent.activity.updated',
+      occurred_at: new Date().toISOString(),
+      status: 'WORKING',
+    };
+
+    const first = await request(app.getHttpServer())
+      .post('/api/v1/webhooks/agent-events')
+      .set('Authorization', `Bearer ${ctx.token}`)
+      .send(payload)
+      .expect(200);
+    expect(first.body.duplicate).toBe(false);
+
+    const rotated = await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${ctx.workspaceId}/agents/${ctx.agentId}/connections/${ctx.connectionId}/rotate`)
+      .set('Authorization', `Bearer ${ctx.userToken}`)
+      .expect(201);
+
+    const second = await request(app.getHttpServer())
+      .post('/api/v1/webhooks/agent-events')
+      .set('Authorization', `Bearer ${rotated.body.token}`)
+      .send({ ...payload, status: 'ERROR' })
+      .expect(200);
+    expect(second.body).toEqual({ accepted: true, event_id: 'evt_t17_rotate_1', duplicate: true });
+    expect(fakeActivities.filter((a) => a.externalEventId === 'evt_t17_rotate_1')).toHaveLength(1);
+    expect(fakeAgents.find((a) => a.id === ctx.agentId)?.status).toBe('WORKING');
+  }, 20000);
+
+  it('T17: event_id sama dari agent berbeda tidak saling mengganggu', async () => {
+    const ctxA = await setupWebhookAgent('t17-agent-a@example.com', 'ext-a');
+    const ctxB = await setupWebhookAgent('t17-agent-b@example.com', 'ext-b');
+    const payload = {
+      event_id: 'evt_t17_shared_id',
+      event_type: 'agent.activity.updated',
+      occurred_at: new Date().toISOString(),
+      status: 'WORKING',
+    };
+
+    const resA = await request(app.getHttpServer())
+      .post('/api/v1/webhooks/agent-events')
+      .set('Authorization', `Bearer ${ctxA.token}`)
+      .send(payload)
+      .expect(200);
+    const resB = await request(app.getHttpServer())
+      .post('/api/v1/webhooks/agent-events')
+      .set('Authorization', `Bearer ${ctxB.token}`)
+      .send(payload)
+      .expect(200);
+
+    expect(resA.body.duplicate).toBe(false);
+    expect(resB.body.duplicate).toBe(false);
+    expect(fakeActivities.filter((a) => a.externalEventId === 'evt_t17_shared_id')).toHaveLength(2);
+  }, 20000);
+
+  it('T17: laporan lama yang baru dicatat tetapi tidak menimpa status', async () => {
+    const ctx = await setupWebhookAgent('t17-older@example.com');
+    const newerTime = new Date().toISOString();
+    const olderTime = new Date(Date.now() - 3600_000).toISOString();
+
+    await request(app.getHttpServer())
+      .post('/api/v1/webhooks/agent-events')
+      .set('Authorization', `Bearer ${ctx.token}`)
+      .send({
+        event_id: 'evt_t17_newer',
+        event_type: 'agent.activity.updated',
+        occurred_at: newerTime,
+        status: 'WORKING',
+      })
+      .expect(200);
+
+    const olderRes = await request(app.getHttpServer())
+      .post('/api/v1/webhooks/agent-events')
+      .set('Authorization', `Bearer ${ctx.token}`)
+      .send({
+        event_id: 'evt_t17_older',
+        event_type: 'agent.activity.updated',
+        occurred_at: olderTime,
+        status: 'IDLE',
+      })
+      .expect(200);
+
+    expect(olderRes.body.duplicate).toBe(false);
+    expect(fakeAgents.find((a) => a.id === ctx.agentId)?.status).toBe('WORKING');
+    expect(fakeActivities.filter((a) => a.agentId === ctx.agentId)).toHaveLength(2);
+  }, 20000);
+
+  it('T17: validasi ketat event_type (nilai sah lolos, nilai tidak valid memberi 400)', async () => {
+    const ctx = await setupWebhookAgent('t17-event-type@example.com');
+    const base = {
+      occurred_at: new Date().toISOString(),
+      status: 'IDLE',
+    };
+
+    const validTypes = ['agent.started', 'agent.activity.updated', 'agent_1.task.step_2.done'];
+    for (let i = 0; i < validTypes.length; i++) {
+      await request(app.getHttpServer())
+        .post('/api/v1/webhooks/agent-events')
+        .set('Authorization', `Bearer ${ctx.token}`)
+        .send({ ...base, event_id: `evt_valid_${i}`, event_type: validTypes[i] })
+        .expect(200);
+    }
+
+    const invalidTypes: unknown[] = [
+      'Agent.activity.updated',
+      'agent.activity updated',
+      ' agent.activity.updated',
+      'agent.activity.updated!',
+      '',
+      'a',
+      'a.b.c.d.e',
+      '.agent.started',
+      'agent.started.',
+      'a'.repeat(40) + '.' + 'b'.repeat(40),
+      123,
+    ];
+
+    for (let i = 0; i < invalidTypes.length; i++) {
+      await request(app.getHttpServer())
+        .post('/api/v1/webhooks/agent-events')
+        .set('Authorization', `Bearer ${ctx.token}`)
+        .send({ ...base, event_id: `evt_invalid_${i}`, event_type: invalidTypes[i] })
+        .expect(400);
+    }
+  }, 20000);
 });
