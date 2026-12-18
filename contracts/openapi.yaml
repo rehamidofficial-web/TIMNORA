@@ -849,6 +849,9 @@ paths:
         Kebijakan "pertama menang": jika `event_id` yang sama dikirim ulang (baik identik maupun dengan isi berbeda),
         server tetap mengembalikan HTTP 200 dengan `duplicate: true` tanpa mengubah status agen, `lastSeenAt`,
         atau catatan aktivitas.
+        Rate limit dua lapis: (1) per IP untuk batas umum (bawaan 300/menit) dan kegagalan autentikasi token
+        (bawaan 20 kegagalan per 5 menit), serta (2) per koneksi untuk token sah (bawaan 60/menit).
+        Permintaan yang melebihi batas ditolak dengan HTTP 429 dan header `Retry-After`.
       security:
         - webhookBearerAuth: []
       requestBody:
@@ -920,6 +923,12 @@ paths:
         '401': { description: Token koneksi tidak valid }
         '403': { description: Identitas agent tidak cocok }
         '413': { description: Ukuran payload melebihi batas }
+        '429':
+          description: Terlalu banyak permintaan (batas per IP atau per koneksi terlampaui)
+          headers:
+            Retry-After:
+              description: Jumlah detik tunggu sebelum mencoba ulang
+              schema: { type: integer, minimum: 1 }
 components:
   securitySchemes:
     bearerAuth:

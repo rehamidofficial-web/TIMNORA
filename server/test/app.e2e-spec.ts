@@ -8,6 +8,7 @@ import { App } from 'supertest/types.js';
 import { AppModule } from './../src/app.module.js';
 import { ConnectionsService } from './../src/connections/connections.service.js';
 import { PrismaService } from './../src/prisma/prisma.service.js';
+import { WebhookRateLimiterService } from './../src/webhooks/rate-limiter.service.js';
 
 interface FakeUser {
   id: string;
@@ -2954,5 +2955,250 @@ describe('App (e2e)', () => {
         .send({ ...base, event_id: `evt_invalid_${i}`, event_type: invalidTypes[i] })
         .expect(400);
     }
+  }, 20000);
+
+  it('T18: per koneksi melebihi batas -> 429 dengan Retry-After bilangan bulat dan tidak mengubah DB tiruan', async () => {
+    const ctx = await setupWebhookAgent('t18-conn-limit@example.com');
+    const limiter = app.get(WebhookRateLimiterService);
+    limiter.reset();
+    Object.assign(limiter, { perConnectionLimit: 2, windowSeconds: 60 });
+
+    const makePayload = (id: string) => ({
+      event_id: id,
+      event_type: 'agent.activity.updated',
+      occurred_at: new Date().toISOString(),
+      status: 'WORKING',
+    });
+
+    await request(app.getHttpServer())
+      .post('/api/v1/webhooks/agent-events')
+      .set('Authorization', `Bearer ${ctx.token}`)
+      .send(makePayload('evt_t18_1'))
+      .expect(200);
+    await request(app.getHttpServer())
+      .post('/api/v1/webhooks/agent-events')
+      .set('Authorization', `Bearer ${ctx.token}`)
+      .send(makePayload('evt_t18_2'))
+      .expect(200);
+
+    const activitiesBefore = fakeActivities.length;
+    const blocked = await request(app.getHttpServer())
+      .post('/api/v1/webhooks/agent-events')
+      .set('Authorization', `Bearer ${ctx.token}`)
+      .send(makePayload('evt_t18_3'));
+
+    expect(blocked.status).toBe(429);
+    expect(Number.isInteger(Number(blocked.headers['retry-after']))).toBe(true);
+    expect(Number(blocked.headers['retry-after'])).toBeGreaterThanOrEqual(1);
+    expect(blocked.body.message).toBe('Terlalu banyak permintaan');
+    expect(fakeActivities.length).toBe(activitiesBefore);
+  }, 20000);
+
+  it('T18: koneksi lain tetap bisa mengirim saat koneksi pertama kena batas 429', async () => {
+    const ctxA = await setupWebhookAgent('t18-iso-a@example.com', 'ext-t18-a');
+    const ctxB = await setupWebhookAgent('t18-iso-b@example.com', 'ext-t18-b');
+    const limiter = app.get(WebhookRateLimiterService);
+    limiter.reset();
+    Object.assign(limiter, { perConnectionLimit: 1, windowSeconds: 60 });
+
+    const payload = (id: string) => ({
+      event_id: id,
+      event_type: 'agent.activity.updated',
+      occurred_at: new Date().toISOString(),
+      status: 'WORKING',
+    });
+
+    await request(app.getHttpServer())
+      .post('/api/v1/webhooks/agent-events')
+      .set('Authorization', `Bearer ${ctxA.token}`)
+      .send(payload('evt_t18_a1'))
+      .expect(200);
+    await request(app.getHttpServer())
+      .post('/api/v1/webhooks/agent-events')
+      .set('Authorization', `Bearer ${ctxA.token}`)
+      .send(payload('evt_t18_a2'))
+      .expect(429);
+
+    await request(app.getHttpServer())
+      .post('/api/v1/webhooks/agent-events')
+      .set('Authorization', `Bearer ${ctxB.token}`)
+      .send(payload('evt_t18_b1'))
+      .expect(200);
+  }, 20000);
+
+  it('T18: setelah jendela berlalu koneksi pertama bisa mengirim lagi', async () => {
+    const ctx = await setupWebhookAgent('t18-window@example.com');
+    const limiter = app.get(WebhookRateLimiterService);
+    limiter.reset();
+    Object.assign(limiter, { perConnectionLimit: 1, windowSeconds: 10 });
+
+    let fakeNow = Date.now();
+    const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => fakeNow);
+    try {
+      await request(app.getHttpServer())
+        .post('/api/v1/webhooks/agent-events')
+        .set('Authorization', `Bearer ${ctx.token}`)
+        .send({
+          event_id: 'evt_t18_w1',
+          event_type: 'agent.activity.updated',
+          occurred_at: new Date(fakeNow).toISOString(),
+          status: 'WORKING',
+        })
+        .expect(200);
+
+      await request(app.getHttpServer())
+        .post('/api/v1/webhooks/agent-events')
+        .set('Authorization', `Bearer ${ctx.token}`)
+        .send({
+          event_id: 'evt_t18_w2',
+          event_type: 'agent.activity.updated',
+          occurred_at: new Date(fakeNow).toISOString(),
+          status: 'WORKING',
+        })
+        .expect(429);
+
+      fakeNow += 11_000;
+
+      await request(app.getHttpServer())
+        .post('/api/v1/webhooks/agent-events')
+        .set('Authorization', `Bearer ${ctx.token}`)
+        .send({
+          event_id: 'evt_t18_w3',
+          event_type: 'agent.activity.updated',
+          occurred_at: new Date(fakeNow).toISOString(),
+          status: 'WORKING',
+        })
+        .expect(200);
+    } finally {
+      nowSpy.mockRestore();
+    }
+  }, 20000);
+
+  it('T18: laporan duplikat dan payload tidak valid tetap menghabiskan jatah per koneksi', async () => {
+    const ctx = await setupWebhookAgent('t18-dup-invalid@example.com');
+    const limiter = app.get(WebhookRateLimiterService);
+    limiter.reset();
+    Object.assign(limiter, { perConnectionLimit: 2, windowSeconds: 60 });
+
+    const valid = {
+      event_id: 'evt_t18_dup',
+      event_type: 'agent.activity.updated',
+      occurred_at: new Date().toISOString(),
+      status: 'WORKING',
+    };
+
+    await request(app.getHttpServer())
+      .post('/api/v1/webhooks/agent-events')
+      .set('Authorization', `Bearer ${ctx.token}`)
+      .send(valid)
+      .expect(200);
+    await request(app.getHttpServer())
+      .post('/api/v1/webhooks/agent-events')
+      .set('Authorization', `Bearer ${ctx.token}`)
+      .send({ ...valid, event_type: 'INVALID' })
+      .expect(400);
+    await request(app.getHttpServer())
+      .post('/api/v1/webhooks/agent-events')
+      .set('Authorization', `Bearer ${ctx.token}`)
+      .send(valid)
+      .expect(429);
+  }, 20000);
+
+  it('T18: kegagalan autentikasi per IP -> 401 identik sampai ambang, lalu 429, lalu pulih setelah jendela berlalu', async () => {
+    const ctx = await setupWebhookAgent('t18-auth-fail@example.com');
+    const limiter = app.get(WebhookRateLimiterService);
+    limiter.reset();
+    Object.assign(limiter, { authFailMax: 2, authFailWindowSeconds: 10, perIpLimit: 100 });
+
+    let fakeNow = Date.now();
+    const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => fakeNow);
+    try {
+      const fail1 = await request(app.getHttpServer())
+        .post('/api/v1/webhooks/agent-events')
+        .set('Authorization', 'Bearer tmn_wh_invalid_1')
+        .send({});
+      const fail2 = await request(app.getHttpServer())
+        .post('/api/v1/webhooks/agent-events')
+        .set('Authorization', 'Bearer tmn_wh_invalid_2')
+        .send({});
+      expect(fail1.status).toBe(401);
+      expect(fail2.status).toBe(401);
+      expect(fail1.body).toEqual(fail2.body);
+
+      const blockedValid = await request(app.getHttpServer())
+        .post('/api/v1/webhooks/agent-events')
+        .set('Authorization', `Bearer ${ctx.token}`)
+        .send({
+          event_id: 'evt_t18_blocked_by_ip',
+          event_type: 'agent.activity.updated',
+          occurred_at: new Date(fakeNow).toISOString(),
+          status: 'WORKING',
+        });
+      expect(blockedValid.status).toBe(429);
+      expect(blockedValid.body.message).toBe('Terlalu banyak permintaan');
+
+      fakeNow += 11_000;
+
+      await request(app.getHttpServer())
+        .post('/api/v1/webhooks/agent-events')
+        .set('Authorization', `Bearer ${ctx.token}`)
+        .send({
+          event_id: 'evt_t18_recovered',
+          event_type: 'agent.activity.updated',
+          occurred_at: new Date(fakeNow).toISOString(),
+          status: 'WORKING',
+        })
+        .expect(200);
+    } finally {
+      nowSpy.mockRestore();
+    }
+  }, 20000);
+
+  it('T18: isi 429 identik antar lapis, tidak bocor token, dan endpoint lain tidak terkena', async () => {
+    const ctx = await setupWebhookAgent('t18-shape@example.com');
+    const limiter = app.get(WebhookRateLimiterService);
+    limiter.reset();
+    Object.assign(limiter, { perConnectionLimit: 1, authFailMax: 1, windowSeconds: 60, authFailWindowSeconds: 60 });
+
+    await request(app.getHttpServer())
+      .post('/api/v1/webhooks/agent-events')
+      .set('Authorization', `Bearer ${ctx.token}`)
+      .send({
+        event_id: 'evt_t18_shape_1',
+        event_type: 'agent.activity.updated',
+        occurred_at: new Date().toISOString(),
+        status: 'WORKING',
+      })
+      .expect(200);
+    const connBlocked = await request(app.getHttpServer())
+      .post('/api/v1/webhooks/agent-events')
+      .set('Authorization', `Bearer ${ctx.token}`)
+      .send({
+        event_id: 'evt_t18_shape_2',
+        event_type: 'agent.activity.updated',
+        occurred_at: new Date().toISOString(),
+        status: 'WORKING',
+      });
+    expect(connBlocked.status).toBe(429);
+
+    limiter.reset();
+    await request(app.getHttpServer())
+      .post('/api/v1/webhooks/agent-events')
+      .set('Authorization', 'Bearer tmn_wh_wrong')
+      .send({})
+      .expect(401);
+    const ipBlocked = await request(app.getHttpServer())
+      .post('/api/v1/webhooks/agent-events')
+      .set('Authorization', `Bearer ${ctx.token}`)
+      .send({});
+    expect(ipBlocked.status).toBe(429);
+
+    expect(connBlocked.body).toEqual(ipBlocked.body);
+    expect(JSON.stringify(connBlocked.body)).not.toContain(ctx.token);
+
+    await request(app.getHttpServer())
+      .get('/api/v1/workspaces')
+      .set('Authorization', `Bearer ${ctx.userToken}`)
+      .expect(200);
   }, 20000);
 });
