@@ -10,6 +10,7 @@ import { PrismaModule } from './prisma/prisma.module.js';
 import { RoomsModule } from './rooms/rooms.module.js';
 import { WebhooksModule } from './webhooks/webhooks.module.js';
 import { WorkspacesModule } from './workspaces/workspaces.module.js';
+import { ActivitiesModule } from './activities/activities.module.js';
 
 export const { ObserveModule, ObserveInstrument } = createObserveModule();
 
@@ -61,6 +62,7 @@ function validateEnv(config: Record<string, unknown>) {
     AgentsModule,
     ConnectionsModule,
     WebhooksModule,
+    ActivitiesModule,
     HealthModule,
   ],
 })

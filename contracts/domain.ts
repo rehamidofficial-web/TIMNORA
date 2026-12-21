@@ -115,6 +115,49 @@ export interface AgentReportDto {
   createdAt: string;
 }
 
+export interface ActivityDto {
+  id: string;
+  agentId: string;
+  type: string;
+  title: string;
+  description: string | null;
+  status: ActivityStatus;
+  occurredAt: string;
+  startedAt: string | null;
+  completedAt: string | null;
+  createdAt: string;
+}
+
+export interface Page<T> {
+  items: T[];
+  nextCursor: string | null;
+}
+
+export interface AgentOverviewDto {
+  agent: AgentDto;
+  latestReport: AgentReportDto | null;
+  activities: ActivityDto[];
+}
+
+export interface DashboardItemDto {
+  agentId: string;
+  name: string;
+  text: string;
+  reportDate: string;
+}
+
+export interface DashboardSummaryDto {
+  totalAgents: number;
+  agentsByStatus: Record<AgentStatus, number>;
+  waitingItems: DashboardItemDto[];
+  urgentItems: DashboardItemDto[];
+  counts: {
+    waitingAgents: number;
+    urgentAgents: number;
+  };
+  generatedAt: string;
+}
+
 export interface WorkspaceDto {
   id: string;
   name: string;

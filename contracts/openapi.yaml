@@ -840,6 +840,153 @@ paths:
         '403': { description: Hanya OWNER atau ADMIN yang dapat merotasi koneksi }
         '404': { description: Workspace, agen, atau koneksi tidak ditemukan }
         '409': { description: Koneksi sudah dicabut dan tidak dapat dirotasi }
+  /workspaces/{workspaceId}/activities:
+    get:
+      summary: Riwayat aktivitas seluruh workspace
+      description: >
+        Hanya membaca. Semua teks berpotensi HTML dan wajib di-escape oleh frontend.
+        Respons memakai kursor keyset buram berbasis waktu kejadian dan id, bukan offset.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { in: path, name: workspaceId, required: true, schema: { type: string, format: uuid } }
+        - { in: query, name: agentId, required: false, schema: { type: string, format: uuid } }
+        - { in: query, name: officeId, required: false, schema: { type: string, format: uuid } }
+        - { in: query, name: from, required: false, schema: { type: string, format: date-time } }
+        - { in: query, name: to, required: false, schema: { type: string, format: date-time } }
+        - { in: query, name: limit, required: false, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+        - { in: query, name: cursor, required: false, schema: { type: string } }
+      responses:
+        '200':
+          description: Halaman aktivitas terbaru dulu
+          headers:
+            Cache-Control: { description: no-store, schema: { type: string, example: no-store } }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, nextCursor]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: string, format: uuid }
+                        agentId: { type: string, format: uuid }
+                        type: { type: string }
+                        title: { type: string }
+                        description: { type: string, nullable: true }
+                        status: { type: string, enum: [QUEUED, RUNNING, WAITING, COMPLETED, FAILED, CANCELLED] }
+                        occurredAt: { type: string, format: date-time }
+                        startedAt: { type: string, format: date-time, nullable: true }
+                        completedAt: { type: string, format: date-time, nullable: true }
+                        createdAt: { type: string, format: date-time }
+                  nextCursor: { type: string, nullable: true }
+        '400': { description: Parameter, rentang, limit, atau kursor tidak valid }
+        '401': { description: Token tidak valid atau tidak ditemukan }
+        '404': { description: Workspace, agen, atau kantor tidak ditemukan }
+  /workspaces/{workspaceId}/agents/{agentId}/activities:
+    get:
+      summary: Riwayat aktivitas satu agen dalam workspace
+      description: Parameter agentId berasal dari path; filter agentId pada query tidak berlaku.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { in: path, name: workspaceId, required: true, schema: { type: string, format: uuid } }
+        - { in: path, name: agentId, required: true, schema: { type: string, format: uuid } }
+        - { in: query, name: officeId, required: false, schema: { type: string, format: uuid } }
+        - { in: query, name: from, required: false, schema: { type: string, format: date-time } }
+        - { in: query, name: to, required: false, schema: { type: string, format: date-time } }
+        - { in: query, name: limit, required: false, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+        - { in: query, name: cursor, required: false, schema: { type: string } }
+      responses:
+        '200':
+          description: Halaman aktivitas agen
+          headers:
+            Cache-Control: { description: no-store, schema: { type: string, example: no-store } }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, nextCursor]
+                properties:
+                  items: { type: array, items: { type: object } }
+                  nextCursor: { type: string, nullable: true }
+        '400': { description: Parameter, rentang, limit, atau kursor tidak valid }
+        '401': { description: Token tidak valid atau tidak ditemukan }
+        '404': { description: Workspace atau agen tidak ditemukan }
+  /workspaces/{workspaceId}/agents/{agentId}/overview:
+    get:
+      summary: Ringkasan agen, report terbaru, dan aktivitas terakhir
+      description: Semua teks berpotensi HTML dan wajib di-escape oleh frontend.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { in: path, name: workspaceId, required: true, schema: { type: string, format: uuid } }
+        - { in: path, name: agentId, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Ringkasan agen
+          headers:
+            Cache-Control: { description: no-store, schema: { type: string, example: no-store } }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [agent, latestReport, activities]
+                properties:
+                  agent: { type: object }
+                  latestReport: { type: object, nullable: true }
+                  activities: { type: array, items: { type: object } }
+        '400': { description: ID bukan UUID }
+        '401': { description: Token tidak valid atau tidak ditemukan }
+        '404': { description: Workspace atau agen tidak ditemukan }
+  /workspaces/{workspaceId}/dashboard/summary:
+    get:
+      summary: Ringkasan dashboard workspace
+      description: Menampilkan hingga 500 agen dan 50 item menunggu serta 50 item urgen dari report terbaru tiap agen.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { in: path, name: workspaceId, required: true, schema: { type: string, format: uuid } }
+        - { in: query, name: officeId, required: false, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Ringkasan status dan report terbaru
+          headers:
+            Cache-Control: { description: no-store, schema: { type: string, example: no-store } }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [totalAgents, agentsByStatus, waitingItems, urgentItems, counts, generatedAt]
+                properties:
+                  totalAgents: { type: integer, minimum: 0 }
+                  agentsByStatus:
+                    type: object
+                    required: [IDLE, WORKING, WAITING, COMPLETED, ERROR, OFFLINE]
+                    properties:
+                      IDLE: { type: integer, minimum: 0 }
+                      WORKING: { type: integer, minimum: 0 }
+                      COMPLETED: { type: integer, minimum: 0 }
+                      ERROR: { type: integer, minimum: 0 }
+                      OFFLINE: { type: integer, minimum: 0 }
+                      WAITING: { type: integer, minimum: 0 }
+                  waitingItems:
+                    type: array
+                    maxItems: 50
+                    items: { type: object }
+                  urgentItems:
+                    type: array
+                    maxItems: 50
+                    items: { type: object }
+                  counts:
+                    type: object
+                    required: [waitingAgents, urgentAgents]
+                    properties:
+                      waitingAgents: { type: integer, minimum: 0 }
+                      urgentAgents: { type: integer, minimum: 0 }
+                  generatedAt: { type: string, format: date-time }
+        '400': { description: officeId atau parameter tidak valid }
+        '401': { description: Token tidak valid atau tidak ditemukan }
+        '404': { description: Workspace atau kantor tidak ditemukan }
   /webhooks/agent-events:
     post:
       summary: Menerima event dari agen eksternal

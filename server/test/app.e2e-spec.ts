@@ -496,22 +496,31 @@ function createFakePrisma() {
       findMany: async ({
         where,
         orderBy,
+        take,
       }: {
-        where: { office?: { workspaceId: string }; roomId?: string };
-        orderBy?: { createdAt: 'asc' | 'desc' };
+        where: { office?: { workspaceId: string; id?: string }; roomId?: string; id?: string };
+        orderBy?: Array<{ createdAt?: 'asc' | 'desc'; id?: 'asc' | 'desc' }> | { createdAt: 'asc' | 'desc'; id?: 'asc' | 'desc' };
+        take?: number;
       }) => {
         const filtered = agents.filter((a) => {
+          if (where.id !== undefined && a.id !== where.id) return false;
           if (where.office?.workspaceId) {
             const office = offices.find((o) => o.id === a.officeId);
             if (!office || office.workspaceId !== where.office.workspaceId) return false;
           }
+          if (where.office?.id !== undefined) {
+            if (a.officeId !== where.office.id) return false;
+          }
           if (where.roomId !== undefined && a.roomId !== where.roomId) return false;
           return true;
         });
-        if (orderBy?.createdAt === 'desc') {
+        const order = Array.isArray(orderBy) ? orderBy : orderBy ? [orderBy] : [];
+        if (order.some((item) => item.createdAt === 'desc')) {
           return [...filtered].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
         }
-        return filtered;
+        let result = [...filtered];
+        if (take !== undefined) result = result.slice(0, take);
+        return result;
       },
       findFirst: async ({
         where,
@@ -691,6 +700,57 @@ function createFakePrisma() {
           ) ?? null
         );
       },
+      findMany: async ({
+        where,
+        orderBy,
+        take,
+      }: {
+        where: {
+          agentId?: string;
+          agent?: { office?: { workspaceId: string; id?: string } };
+          startedAt?: { gte?: Date; lte?: Date; lt?: Date } | Date;
+          OR?: Array<{ startedAt?: { lt?: Date } | Date; id?: { lt: string } }>;
+        };
+        orderBy?: Array<{ startedAt?: 'asc' | 'desc'; id?: 'asc' | 'desc' }>;
+        take?: number;
+      }) => {
+        let list = activities.filter((a) => {
+          if (where.agentId !== undefined && a.agentId !== where.agentId) return false;
+          if (where.agent?.office) {
+            const agent = agents.find((item) => item.id === a.agentId);
+            const office = agent ? offices.find((item) => item.id === agent.officeId) : undefined;
+            if (!office || office.workspaceId !== where.agent.office.workspaceId) return false;
+            if (where.agent.office.id !== undefined && office.id !== where.agent.office.id) return false;
+          }
+          const activityTime = a.startedAt ?? a.createdAt;
+          if (where.startedAt && !(where.startedAt instanceof Date)) {
+            if (where.startedAt.gte && activityTime < where.startedAt.gte) return false;
+            if (where.startedAt.lte && activityTime > where.startedAt.lte) return false;
+          } else if (where.startedAt instanceof Date && activityTime.getTime() !== where.startedAt.getTime()) {
+            return false;
+          }
+          if (where.OR && where.OR.length > 0) {
+            const matched = where.OR.some((part) => {
+              if (part.startedAt instanceof Date) {
+                if (activityTime.getTime() !== part.startedAt.getTime()) return false;
+                return part.id ? a.id < part.id.lt : true;
+              }
+              if (part.startedAt?.lt) return activityTime < part.startedAt.lt;
+              return false;
+            });
+            if (!matched) return false;
+          }
+          return true;
+        });
+        list = [...list].sort((a, b) => {
+          const aTime = a.startedAt ?? a.createdAt;
+          const bTime = b.startedAt ?? b.createdAt;
+          const diff = bTime.getTime() - aTime.getTime();
+          return diff !== 0 ? diff : b.id.localeCompare(a.id);
+        });
+        if (take !== undefined) list = list.slice(0, take);
+        return list;
+      },
       create: async ({
         data,
       }: {
@@ -735,6 +795,35 @@ function createFakePrisma() {
       },
     },
     agentReport: {
+      findFirst: async ({
+        where,
+        orderBy,
+      }: {
+        where: { agentId: string };
+        orderBy?: Array<{ reportDate?: 'asc' | 'desc'; id?: 'asc' | 'desc' }>;
+      }) => {
+        const list = reports
+          .filter((report) => report.agentId === where.agentId)
+          .sort((a, b) => {
+            const diff = b.reportDate.getTime() - a.reportDate.getTime();
+            return diff !== 0 ? diff : b.id.localeCompare(a.id);
+          });
+        return list[0] ?? null;
+      },
+      findMany: async ({
+        where,
+        orderBy,
+      }: {
+        where: { agentId?: { in: string[] } };
+        orderBy?: Array<{ reportDate?: 'asc' | 'desc'; id?: 'asc' | 'desc' }>;
+      }) => {
+        const ids = where.agentId?.in;
+        const list = reports.filter((report) => !ids || ids.includes(report.agentId));
+        return [...list].sort((a, b) => {
+          const diff = b.reportDate.getTime() - a.reportDate.getTime();
+          return diff !== 0 ? diff : b.id.localeCompare(a.id);
+        });
+      },
       create: async ({
         data,
       }: {
@@ -1980,6 +2069,30 @@ describe('App (e2e)', () => {
         expected: readExpected,
       },
       {
+        routeKey: 'GET /api/v1/workspaces/:workspaceId/activities',
+        method: 'get',
+        buildPath: ({ wsId }) => `/api/v1/workspaces/${wsId}/activities`,
+        expected: readExpected,
+      },
+      {
+        routeKey: 'GET /api/v1/workspaces/:workspaceId/agents/:agentId/activities',
+        method: 'get',
+        buildPath: ({ wsId, agentId }) => `/api/v1/workspaces/${wsId}/agents/${agentId}/activities`,
+        expected: readExpected,
+      },
+      {
+        routeKey: 'GET /api/v1/workspaces/:workspaceId/agents/:agentId/overview',
+        method: 'get',
+        buildPath: ({ wsId, agentId }) => `/api/v1/workspaces/${wsId}/agents/${agentId}/overview`,
+        expected: readExpected,
+      },
+      {
+        routeKey: 'GET /api/v1/workspaces/:workspaceId/dashboard/summary',
+        method: 'get',
+        buildPath: ({ wsId }) => `/api/v1/workspaces/${wsId}/dashboard/summary`,
+        expected: readExpected,
+      },
+      {
         routeKey: 'PATCH /api/v1/workspaces/:workspaceId/agents/:agentId',
         method: 'patch',
         buildPath: ({ wsId, agentId }) => `/api/v1/workspaces/${wsId}/agents/${agentId}`,
@@ -2789,6 +2902,7 @@ describe('App (e2e)', () => {
     return {
       userToken: user.token,
       workspaceId: ws.body.id as string,
+      officeId: office.body.id as string,
       agentId: agent.body.id as string,
       connectionId: conn.body.id as string,
       token: conn.body.token as string,
@@ -3546,4 +3660,133 @@ describe('App (e2e)', () => {
 
     expect(fakeReports.length).toBe(before);
   }, 20000);
+
+  it('T19: aktivitas agen berpaginasi, overview report terbaru, dan dashboard tanpa kebocoran', async () => {
+    const ctx = await setupWebhookAgent('t19-dashboard@example.com', 't19-ext-a');
+
+    const now = Date.now();
+    const times = [5, 4, 3, 2, 1].map((hoursAgo) =>
+      new Date(now - hoursAgo * 60 * 60 * 1000).toISOString(),
+    );
+    for (let i = 0; i < times.length; i += 1) {
+      await request(app.getHttpServer())
+        .post('/api/v1/webhooks/agent-events')
+        .set('Authorization', `Bearer ${ctx.token}`)
+        .send({
+          event_id: `evt_t19_${i + 1}`,
+          event_type: 'agent.activity.updated',
+          occurred_at: times[i],
+          status: i === 4 ? 'WAITING' : 'WORKING',
+          activity: {
+            title: `Aktivitas ${i + 1}`,
+            description: i === 4 ? '<b>tetap teks biasa</b>' : `Deskripsi ${i + 1}`,
+          },
+          ...(i === 4
+            ? {
+                report: {
+                  summary: 'Ringkasan terbaru',
+                  pending_items: ['Tunggu verifikasi'],
+                  urgent_items: ['Periksa kegagalan'],
+                },
+              }
+            : i === 2
+              ? {
+                  report: {
+                    summary: 'Ringkasan lama',
+                    pending_items: ['Item lama'],
+                    urgent_items: ['Urgent lama'],
+                  },
+                }
+              : {}),
+        })
+        .expect((res) => {
+          if (res.status !== 200) {
+            throw new Error(`T19 webhook gagal: ${JSON.stringify(res.body.message ?? res.body)}`);
+          }
+        });
+    }
+
+    let cursor: string | null = null;
+    const collected: Array<{ id: string; title: string }> = [];
+    do {
+      const page: any = await request(app.getHttpServer())
+        .get(`/api/v1/workspaces/${ctx.workspaceId}/agents/${ctx.agentId}/activities`)
+        .set('Authorization', `Bearer ${ctx.userToken}`)
+        .query({ limit: 2, ...(cursor ? { cursor } : {}) })
+        .expect(200);
+      expect(page.headers['cache-control']).toBe('no-store');
+      collected.push(...page.body.items);
+      cursor = page.body.nextCursor;
+    } while (cursor);
+
+    expect(collected).toHaveLength(5);
+    expect(new Set(collected.map((item) => item.id)).size).toBe(5);
+    expect(collected[0].title).toBe('Aktivitas 5');
+
+    const workspacePage = await request(app.getHttpServer())
+      .get(`/api/v1/workspaces/${ctx.workspaceId}/activities`)
+      .set('Authorization', `Bearer ${ctx.userToken}`)
+      .query({ agentId: ctx.agentId, officeId: ctx.officeId, limit: 100 })
+      .expect(200);
+    expect(workspacePage.body.items).toHaveLength(5);
+
+    const rangePage = await request(app.getHttpServer())
+      .get(`/api/v1/workspaces/${ctx.workspaceId}/agents/${ctx.agentId}/activities`)
+      .set('Authorization', `Bearer ${ctx.userToken}`)
+      .query({ from: times[1], to: times[3] })
+      .expect(200);
+    expect(rangePage.body.items).toHaveLength(3);
+
+    await request(app.getHttpServer())
+      .get(`/api/v1/workspaces/${ctx.workspaceId}/agents/${ctx.agentId}/activities`)
+      .set('Authorization', `Bearer ${ctx.userToken}`)
+      .query({ from: times[3], to: times[1] })
+      .expect(400);
+    await request(app.getHttpServer())
+      .get(`/api/v1/workspaces/${ctx.workspaceId}/activities`)
+      .set('Authorization', `Bearer ${ctx.userToken}`)
+      .query({ cursor: 'rusak' })
+      .expect(400);
+    await request(app.getHttpServer())
+      .get(`/api/v1/workspaces/${ctx.workspaceId}/activities`)
+      .set('Authorization', `Bearer ${ctx.userToken}`)
+      .query({ parameterAsing: 'x' })
+      .expect(400);
+
+    const overview = await request(app.getHttpServer())
+      .get(`/api/v1/workspaces/${ctx.workspaceId}/agents/${ctx.agentId}/overview`)
+      .set('Authorization', `Bearer ${ctx.userToken}`)
+      .expect(200);
+    expect(overview.headers['cache-control']).toBe('no-store');
+    expect(overview.body.latestReport.summary).toBe('Ringkasan terbaru');
+    expect(overview.body.latestReport.pendingItems).toEqual(['Tunggu verifikasi']);
+    expect(overview.body.activities).toHaveLength(5);
+    expect(JSON.stringify(overview.body)).not.toContain('secretHash');
+    expect(JSON.stringify(overview.body)).not.toContain('tokenPrefix');
+    expect(JSON.stringify(overview.body)).not.toContain('connectionId');
+
+    const dashboard = await request(app.getHttpServer())
+      .get(`/api/v1/workspaces/${ctx.workspaceId}/dashboard/summary`)
+      .set('Authorization', `Bearer ${ctx.userToken}`)
+      .query({ officeId: ctx.officeId })
+      .expect(200);
+    expect(dashboard.headers['cache-control']).toBe('no-store');
+    expect(dashboard.body.agentsByStatus).toMatchObject({
+      IDLE: 0,
+      WORKING: 0,
+      WAITING: 1,
+      COMPLETED: 0,
+      ERROR: 0,
+      OFFLINE: 0,
+    });
+    expect(dashboard.body.waitingItems.map((item: { text: string }) => item.text)).toContain('Tunggu verifikasi');
+    expect(dashboard.body.urgentItems.map((item: { text: string }) => item.text)).not.toContain('Urgent lama');
+    expect(dashboard.body.generatedAt).toEqual(expect.any(String));
+
+    const outsider = await registerAndLogin('T19 Outsider', 't19-outsider@example.com');
+    await request(app.getHttpServer())
+      .get(`/api/v1/workspaces/${ctx.workspaceId}/dashboard/summary`)
+      .set('Authorization', `Bearer ${outsider.token}`)
+      .expect(404);
+  }, 30000);
 });
