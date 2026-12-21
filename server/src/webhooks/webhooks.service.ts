@@ -125,6 +125,21 @@ export class WebhooksService {
             },
           });
         }
+
+        if (dto.report) {
+          await tx.agentReport.create({
+            data: {
+              agentId: verified.agentId,
+              summary: dto.report.summary.slice(0, 4000),
+              pendingItems: dto.report.pending_items ?? [],
+              urgentItems: dto.report.urgent_items ?? [],
+              metrics: dto.report.metrics
+                ? dto.report.metrics.map((m) => ({ label: m.label, value: m.value }))
+                : [],
+              reportDate: occurredAt,
+            },
+          });
+        }
       });
 
       return {

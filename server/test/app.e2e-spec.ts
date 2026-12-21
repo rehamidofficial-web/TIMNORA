@@ -100,6 +100,17 @@ interface FakeAgentActivity {
   createdAt: Date;
 }
 
+interface FakeAgentReport {
+  id: string;
+  agentId: string;
+  summary: string;
+  pendingItems: unknown;
+  urgentItems: unknown;
+  metrics: unknown;
+  reportDate: Date;
+  createdAt: Date;
+}
+
 function createFakePrisma() {
   const users: FakeUser[] = [];
   const workspaces: FakeWorkspace[] = [];
@@ -109,6 +120,7 @@ function createFakePrisma() {
   const agents: FakeAgent[] = [];
   const connections: FakeAgentConnection[] = [];
   const activities: FakeAgentActivity[] = [];
+  const reports: FakeAgentReport[] = [];
 
   const client = {
     $connect: async () => undefined,
@@ -118,6 +130,9 @@ function createFakePrisma() {
       const wsSnapshot = [...workspaces];
       const memSnapshot = [...memberships];
       const connSnapshot = connections.map((c) => ({ ...c }));
+      const agentSnapshot = agents.map((a) => ({ ...a }));
+      const actSnapshot = activities.map((a) => ({ ...a }));
+      const repSnapshot = reports.map((r) => ({ ...r }));
       try {
         return await fn(client);
       } catch (err) {
@@ -127,6 +142,12 @@ function createFakePrisma() {
         memberships.push(...memSnapshot);
         connections.length = 0;
         connections.push(...connSnapshot);
+        agents.length = 0;
+        agents.push(...agentSnapshot);
+        activities.length = 0;
+        activities.push(...actSnapshot);
+        reports.length = 0;
+        reports.push(...repSnapshot);
         throw err;
       }
     },
@@ -546,6 +567,11 @@ function createFakePrisma() {
             connections.splice(i, 1);
           }
         }
+        for (let i = reports.length - 1; i >= 0; i -= 1) {
+          if (reports[i].agentId === removed.id) {
+            reports.splice(i, 1);
+          }
+        }
         return removed;
       },
     },
@@ -708,9 +734,36 @@ function createFakePrisma() {
         return record;
       },
     },
+    agentReport: {
+      create: async ({
+        data,
+      }: {
+        data: {
+          agentId: string;
+          summary: string;
+          pendingItems?: unknown;
+          urgentItems?: unknown;
+          metrics?: unknown;
+          reportDate?: Date;
+        };
+      }) => {
+        const record: FakeAgentReport = {
+          id: randomUUID(),
+          agentId: data.agentId,
+          summary: data.summary,
+          pendingItems: data.pendingItems ?? null,
+          urgentItems: data.urgentItems ?? null,
+          metrics: data.metrics ?? null,
+          reportDate: data.reportDate ?? new Date(),
+          createdAt: new Date(),
+        };
+        reports.push(record);
+        return record;
+      },
+    },
   };
 
-  return { client, memberships, offices, rooms, agents, connections, activities };
+  return { client, memberships, offices, rooms, agents, connections, activities, reports };
 }
 
 describe('App (e2e)', () => {
@@ -721,6 +774,7 @@ describe('App (e2e)', () => {
   let fakeAgents: FakeAgent[];
   let fakeConnections: FakeAgentConnection[];
   let fakeActivities: FakeAgentActivity[];
+  let fakeReports: FakeAgentReport[];
 
   beforeEach(async () => {
     const fake = createFakePrisma();
@@ -730,6 +784,7 @@ describe('App (e2e)', () => {
     fakeAgents = fake.agents;
     fakeConnections = fake.connections;
     fakeActivities = fake.activities;
+    fakeReports = fake.reports;
 
     const moduleFixture: TestingModule = await Test.createTestingModule({
       imports: [AppModule],
@@ -3200,5 +3255,295 @@ describe('App (e2e)', () => {
       .get('/api/v1/workspaces')
       .set('Authorization', `Bearer ${ctx.userToken}`)
       .expect(200);
+  }, 20000);
+
+  it('T18-Report: laporan dengan report -> tepat 1 AgentReport tersimpan dengan field yang benar', async () => {
+    const ctx = await setupWebhookAgent('t18r-create@example.com');
+    const occurredAt = new Date().toISOString();
+
+    await request(app.getHttpServer())
+      .post('/api/v1/webhooks/agent-events')
+      .set('Authorization', `Bearer ${ctx.token}`)
+      .send({
+        event_id: 'evt_t18r_1',
+        event_type: 'agent.activity.updated',
+        occurred_at: occurredAt,
+        status: 'WORKING',
+        report: {
+          summary: 'Ringkasan laporan lengkap',
+          pending_items: ['Tugas A', 'Tugas B'],
+          urgent_items: ['Kendala X'],
+          metrics: [{ label: 'Selesai', value: '5' }],
+        },
+      })
+      .expect(200);
+
+    const agentReports = fakeReports.filter((r) => r.agentId === ctx.agentId);
+    expect(agentReports).toHaveLength(1);
+    expect(agentReports[0].summary).toBe('Ringkasan laporan lengkap');
+    expect(agentReports[0].pendingItems).toEqual(['Tugas A', 'Tugas B']);
+    expect(agentReports[0].urgentItems).toEqual(['Kendala X']);
+    expect(agentReports[0].metrics).toEqual([{ label: 'Selesai', value: '5' }]);
+    expect(agentReports[0].reportDate.toISOString()).toBe(occurredAt);
+  }, 20000);
+
+  it('T18-Report: laporan tanpa report -> tidak ada AgentReport baru', async () => {
+    const ctx = await setupWebhookAgent('t18r-noreport@example.com');
+    const before = fakeReports.length;
+
+    await request(app.getHttpServer())
+      .post('/api/v1/webhooks/agent-events')
+      .set('Authorization', `Bearer ${ctx.token}`)
+      .send({
+        event_id: 'evt_t18r_norep',
+        event_type: 'agent.activity.updated',
+        occurred_at: new Date().toISOString(),
+        status: 'WORKING',
+      })
+      .expect(200);
+
+    expect(fakeReports.length).toBe(before);
+  }, 20000);
+
+  it('T18-Report: laporan duplikat (event_id sama) -> tetap 1 AgentReport, tidak ditimpa walau isi berbeda', async () => {
+    const ctx = await setupWebhookAgent('t18r-dup@example.com');
+
+    await request(app.getHttpServer())
+      .post('/api/v1/webhooks/agent-events')
+      .set('Authorization', `Bearer ${ctx.token}`)
+      .send({
+        event_id: 'evt_t18r_dup',
+        event_type: 'agent.activity.updated',
+        occurred_at: new Date().toISOString(),
+        status: 'WORKING',
+        report: { summary: 'Ringkasan pertama' },
+      })
+      .expect(200);
+
+    await request(app.getHttpServer())
+      .post('/api/v1/webhooks/agent-events')
+      .set('Authorization', `Bearer ${ctx.token}`)
+      .send({
+        event_id: 'evt_t18r_dup',
+        event_type: 'agent.activity.updated',
+        occurred_at: new Date().toISOString(),
+        status: 'COMPLETED',
+        report: { summary: 'Ringkasan kedua yang harus diabaikan' },
+      })
+      .expect(200);
+
+    const agentReports = fakeReports.filter((r) => r.agentId === ctx.agentId);
+    expect(agentReports).toHaveLength(1);
+    expect(agentReports[0].summary).toBe('Ringkasan pertama');
+  }, 20000);
+
+  it('T18-Report: pengiriman serentak (Promise.all) 5 laporan identik dengan report -> tepat 1 AgentReport dan 1 aktivitas', async () => {
+    const ctx = await setupWebhookAgent('t18r-race@example.com');
+    const payload = {
+      event_id: 'evt_t18r_race',
+      event_type: 'agent.activity.updated',
+      occurred_at: new Date().toISOString(),
+      status: 'WORKING',
+      report: { summary: 'Laporan serentak' },
+    };
+
+    const responses = await Promise.all(
+      Array.from({ length: 5 }, () =>
+        request(app.getHttpServer())
+          .post('/api/v1/webhooks/agent-events')
+          .set('Authorization', `Bearer ${ctx.token}`)
+          .send(payload),
+      ),
+    );
+
+    expect(responses.every((r) => r.status === 200)).toBe(true);
+    expect(fakeActivities.filter((a) => a.externalEventId === 'evt_t18r_race')).toHaveLength(1);
+    expect(fakeReports.filter((r) => r.agentId === ctx.agentId)).toHaveLength(1);
+  }, 20000);
+
+  it('T18-Report: atomik -> jika pencatatan report gagal, aktivitas dan status agent tidak berubah', async () => {
+    const ctx = await setupWebhookAgent('t18r-atomic@example.com');
+    const prisma = app.get(PrismaService) as unknown as {
+      agentReport: { create: (...args: unknown[]) => Promise<unknown> };
+    };
+    const origCreate = prisma.agentReport.create;
+    prisma.agentReport.create = async () => {
+      throw new Error('Simulasi gagal simpan report');
+    };
+
+    try {
+      const res = await request(app.getHttpServer())
+        .post('/api/v1/webhooks/agent-events')
+        .set('Authorization', `Bearer ${ctx.token}`)
+        .send({
+          event_id: 'evt_t18r_atomic',
+          event_type: 'agent.activity.updated',
+          occurred_at: new Date().toISOString(),
+          status: 'WORKING',
+          report: { summary: 'Akan gagal' },
+        });
+      expect(res.status).toBe(500);
+      expect(fakeActivities.filter((a) => a.externalEventId === 'evt_t18r_atomic')).toHaveLength(0);
+      expect(fakeAgents.find((a) => a.id === ctx.agentId)?.status).toBe('IDLE');
+    } finally {
+      prisma.agentReport.create = origCreate;
+    }
+  }, 20000);
+
+  it('T18-Report: laporan lama yang baru dicatat dengan reportDate=occurred_at tetapi status agent tidak ditimpa', async () => {
+    const ctx = await setupWebhookAgent('t18r-older@example.com');
+    const newerTime = new Date().toISOString();
+    const olderTime = new Date(Date.now() - 3600_000).toISOString();
+
+    await request(app.getHttpServer())
+      .post('/api/v1/webhooks/agent-events')
+      .set('Authorization', `Bearer ${ctx.token}`)
+      .send({
+        event_id: 'evt_t18r_newer',
+        event_type: 'agent.activity.updated',
+        occurred_at: newerTime,
+        status: 'WORKING',
+        report: { summary: 'Laporan terbaru' },
+      })
+      .expect(200);
+
+    await request(app.getHttpServer())
+      .post('/api/v1/webhooks/agent-events')
+      .set('Authorization', `Bearer ${ctx.token}`)
+      .send({
+        event_id: 'evt_t18r_older',
+        event_type: 'agent.activity.updated',
+        occurred_at: olderTime,
+        status: 'IDLE',
+        report: { summary: 'Laporan lama' },
+      })
+      .expect(200);
+
+    expect(fakeAgents.find((a) => a.id === ctx.agentId)?.status).toBe('WORKING');
+    expect(fakeReports.filter((r) => r.agentId === ctx.agentId)).toHaveLength(2);
+  }, 20000);
+
+  it('T18-Report: isolasi -> report agent A tidak muncul untuk agent B, event_id sama menyimpan report sendiri', async () => {
+    const ctxA = await setupWebhookAgent('t18r-iso-a@example.com', 'ext-r-a');
+    const ctxB = await setupWebhookAgent('t18r-iso-b@example.com', 'ext-r-b');
+
+    await request(app.getHttpServer())
+      .post('/api/v1/webhooks/agent-events')
+      .set('Authorization', `Bearer ${ctxA.token}`)
+      .send({
+        event_id: 'evt_t18r_shared',
+        event_type: 'agent.activity.updated',
+        occurred_at: new Date().toISOString(),
+        status: 'WORKING',
+        report: { summary: 'Report A' },
+      })
+      .expect(200);
+
+    await request(app.getHttpServer())
+      .post('/api/v1/webhooks/agent-events')
+      .set('Authorization', `Bearer ${ctxB.token}`)
+      .send({
+        event_id: 'evt_t18r_shared',
+        event_type: 'agent.activity.updated',
+        occurred_at: new Date().toISOString(),
+        status: 'WORKING',
+        report: { summary: 'Report B' },
+      })
+      .expect(200);
+
+    expect(fakeReports.filter((r) => r.agentId === ctxA.agentId).map((r) => r.summary)).toEqual(['Report A']);
+    expect(fakeReports.filter((r) => r.agentId === ctxB.agentId).map((r) => r.summary)).toEqual(['Report B']);
+  }, 20000);
+
+  it('T18-Report: menghapus agent menghapus report-nya (onDelete Cascade)', async () => {
+    const ctx = await setupWebhookAgent('t18r-cascade@example.com');
+
+    await request(app.getHttpServer())
+      .post('/api/v1/webhooks/agent-events')
+      .set('Authorization', `Bearer ${ctx.token}`)
+      .send({
+        event_id: 'evt_t18r_cas',
+        event_type: 'agent.activity.updated',
+        occurred_at: new Date().toISOString(),
+        status: 'WORKING',
+        report: { summary: 'Akan terhapus' },
+      })
+      .expect(200);
+    expect(fakeReports.filter((r) => r.agentId === ctx.agentId)).toHaveLength(1);
+
+    await request(app.getHttpServer())
+      .delete(`/api/v1/workspaces/${ctx.workspaceId}/agents/${ctx.agentId}`)
+      .set('Authorization', `Bearer ${ctx.userToken}`)
+      .expect(204);
+
+    expect(fakeReports.filter((r) => r.agentId === ctx.agentId)).toHaveLength(0);
+  }, 20000);
+
+  it('T18-Report: permintaan yang ditolak (401, 400, 413, 429) tidak membuat AgentReport', async () => {
+    const ctx = await setupWebhookAgent('t18r-rejected@example.com');
+    const before = fakeReports.length;
+
+    await request(app.getHttpServer())
+      .post('/api/v1/webhooks/agent-events')
+      .set('Authorization', 'Bearer tmn_wh_invalid')
+      .send({
+        event_id: 'evt_t18r_401',
+        event_type: 'agent.activity.updated',
+        occurred_at: new Date().toISOString(),
+        status: 'WORKING',
+        report: { summary: '401' },
+      })
+      .expect(401);
+
+    await request(app.getHttpServer())
+      .post('/api/v1/webhooks/agent-events')
+      .set('Authorization', `Bearer ${ctx.token}`)
+      .send({
+        event_id: 'evt_t18r_400',
+        event_type: 'INVALID',
+        occurred_at: new Date().toISOString(),
+        status: 'WORKING',
+        report: { summary: '400' },
+      })
+      .expect(400);
+
+    await request(app.getHttpServer())
+      .post('/api/v1/webhooks/agent-events')
+      .set('Authorization', `Bearer ${ctx.token}`)
+      .send({
+        event_id: 'evt_t18r_413',
+        event_type: 'agent.activity.updated',
+        occurred_at: new Date().toISOString(),
+        status: 'WORKING',
+        report: { summary: 'x'.repeat(120 * 1024) },
+      })
+      .expect(413);
+
+    const limiter = app.get(WebhookRateLimiterService);
+    limiter.reset();
+    Object.assign(limiter, { perConnectionLimit: 1, windowSeconds: 60 });
+    await request(app.getHttpServer())
+      .post('/api/v1/webhooks/agent-events')
+      .set('Authorization', `Bearer ${ctx.token}`)
+      .send({
+        event_id: 'evt_t18r_429_ok',
+        event_type: 'agent.activity.updated',
+        occurred_at: new Date().toISOString(),
+        status: 'WORKING',
+      })
+      .expect(200);
+    await request(app.getHttpServer())
+      .post('/api/v1/webhooks/agent-events')
+      .set('Authorization', `Bearer ${ctx.token}`)
+      .send({
+        event_id: 'evt_t18r_429_blocked',
+        event_type: 'agent.activity.updated',
+        occurred_at: new Date().toISOString(),
+        status: 'WORKING',
+        report: { summary: '429' },
+      })
+      .expect(429);
+
+    expect(fakeReports.length).toBe(before);
   }, 20000);
 });
