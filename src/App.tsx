@@ -3,6 +3,8 @@ import { flushSync } from 'react-dom';
 import { GAYA, KANTOR, TAMPIL_PEMILIH_GAYA } from './config';
 import { DAFTAR_GAYA, KUNCI_SIMPAN, cariGaya, gayaAwal, type GayaId } from './gaya/daftar';
 import { IDLE_LABEL, idleAt, isNight, isoDay, lapseAt, missionBoard, officeDesks, params as readParams, type DeskState, type IdleSpot } from './office';
+import { adaptLiveDesks, createPollingController, determineLiveMode } from './live/live';
+import { getApiBaseUrl, getToken, isMockMode, listAgents } from './api';
 
 const OfficeScene = lazy(() => import('./OfficeScene'));
 const AuthPanel = lazy(() => import('./auth/AuthPanel'));
@@ -16,6 +18,21 @@ export default function App() {
   const [now, setNow] = useState(() => new Date());
   const [t, setT] = useState(0);
   const [open, setOpen] = useState<DeskState | null>(null);
+  const [liveSnapshot, setLiveSnapshot] = useState<unknown[] | null>(null);
+  const [liveStatus, setLiveStatus] = useState<'live' | 'disconnected' | 'demo'>('demo');
+  const liveMode = useMemo(
+    () => determineLiveMode({
+      search: location.search,
+      baseUrl: getApiBaseUrl(),
+      mock: isMockMode(),
+      token: getToken(),
+    }),
+    [],
+  );
+  const [liveActive, setLiveActive] = useState(liveMode.kind === 'live');
+  const [liveNotice, setLiveNotice] = useState(
+    liveMode.kind === 'demo' ? liveMode.notice : null,
+  );
   const drive = useRef<((t: number) => void) | null>(null);
   const anchors = useRef(new Map<string, HTMLElement>());
   const boardAnchor = useRef<HTMLElement | null>(null);
@@ -62,9 +79,39 @@ export default function App() {
     return () => window.clearInterval(id);
   }, [p.rec]);
 
+  useEffect(() => {
+    if (!liveActive || liveMode.kind !== 'live') return;
+    const interval = Number(import.meta.env.VITE_LIVE_POLL_INTERVAL_MS);
+    const intervalMs = Number.isFinite(interval) ? Math.max(2000, interval) : 5000;
+    const polling = createPollingController(
+      async () => {
+        const result = await listAgents(liveMode.workspaceId);
+        if (result.source !== 'api') throw new Error('LIVE_SOURCE_UNAVAILABLE');
+        return result.data.filter((agent) => agent.officeId === liveMode.officeId);
+      },
+      {
+        onSnapshot: (snapshot) => setLiveSnapshot(Array.isArray(snapshot) ? snapshot : []),
+        onStatus: setLiveStatus,
+        onUnauthorized: () => {
+          setLiveActive(false);
+          setLiveStatus('demo');
+          setLiveNotice('Belum masuk, menampilkan demo');
+        },
+      },
+      { intervalMs },
+    );
+    polling.start();
+    return polling.stop;
+  }, [liveActive, liveMode]);
+
   const lapse = p.lapse ? lapseAt(t) : null;
   const time = lapse?.time ?? p.time ?? hm(now);
-  const desks = officeDesks(isoDay(now), time, p.alwaysWork);
+  const demoDesks = officeDesks(isoDay(now), time, p.alwaysWork);
+  const liveAdapted = liveActive && liveSnapshot
+    ? adaptLiveDesks(demoDesks, liveSnapshot)
+    : null;
+  const desks = liveAdapted?.desks ?? demoDesks;
+  const otherAgentCount = liveAdapted?.otherCount ?? 0;
   const board = missionBoard(desks);
   const night = isNight(time);
   const withBubble = desks.filter((d) => d.bubble);
@@ -114,6 +161,19 @@ export default function App() {
             <b>{KANTOR.nama}</b>
             <small>
               {KANTOR.subjudul} · {working} bekerja · {idle} santai · {board.items.length} misi
+              {!p.rec && (
+                <>
+                  {' · '}
+                  {liveActive
+                    ? liveStatus === 'live'
+                      ? 'Live'
+                      : liveStatus === 'disconnected'
+                        ? 'Terputus'
+                        : 'Demo'
+                    : liveNotice ?? 'Demo'}
+                  {liveActive && otherAgentCount > 0 ? ` · +${otherAgentCount} lainnya` : ''}
+                </>
+              )}
             </small>
           </div>
         </div>
