@@ -43,20 +43,26 @@ export function validateWorkspaceName(name: string): string | null {
   return null;
 }
 
+const MSG_UNREACHABLE = 'Server tidak dapat dihubungi.';
+const MSG_SLOW = 'Server lambat merespons, coba lagi.';
+
 export function mapAuthError(err: unknown): string {
   if (
     err instanceof NetworkUnavailableError ||
     (err instanceof Error && err.name === 'NetworkUnavailableError')
   ) {
-    return 'Server tidak dapat dihubungi.';
+    return (err as { timedOut?: unknown }).timedOut === true ? MSG_SLOW : MSG_UNREACHABLE;
   }
   if (
     err instanceof ApiError ||
     (err instanceof Error && err.name === 'ApiError' && typeof (err as { status?: unknown }).status === 'number')
   ) {
     const apiErr = err as ApiError;
+    if (apiErr.code === 'REQUEST_TIMEOUT') {
+      return MSG_SLOW;
+    }
     if (apiErr.status === 0 || apiErr.code === 'NETWORK_UNAVAILABLE') {
-      return 'Server tidak dapat dihubungi.';
+      return MSG_UNREACHABLE;
     }
     if (apiErr.status === 400) {
       return 'Data tidak valid. Periksa kembali isian Anda.';

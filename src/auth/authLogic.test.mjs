@@ -73,6 +73,22 @@ test('409, 400, dan error jaringan dipetakan ke pesan ramah tanpa detail teknis'
   assert.ok(!msgApiNet.includes('8000ms'));
 });
 
+test('timeout dipetakan ke pesan "server lambat", berbeda dari "tidak dapat dihubungi"', () => {
+  const msgSlow = authLogic.mapAuthError(
+    new apiHttp.NetworkUnavailableError('Permintaan ke server timeout setelah 30000ms', true),
+  );
+  assert.equal(msgSlow, 'Server lambat merespons, coba lagi.');
+  assert.ok(!msgSlow.includes('30000'));
+
+  const msgSlowApi = authLogic.mapAuthError(
+    new apiHttp.ApiError(0, 'timeout setelah 30000ms', 'REQUEST_TIMEOUT'),
+  );
+  assert.equal(msgSlowApi, 'Server lambat merespons, coba lagi.');
+
+  const msgNet = authLogic.mapAuthError(new apiHttp.NetworkUnavailableError('ECONNREFUSED'));
+  assert.equal(msgNet, 'Server tidak dapat dihubungi.');
+});
+
 test('isAuthMockActive mendeteksi mode mock dari VITE_API_BASE_URL dan ?mock=1', () => {
   globalThis.window = { location: { search: '' } };
   process.env.VITE_API_BASE_URL = '';
