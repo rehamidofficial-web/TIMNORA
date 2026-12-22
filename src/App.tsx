@@ -4,10 +4,13 @@ import { GAYA, KANTOR, TAMPIL_PEMILIH_GAYA } from './config';
 import { DAFTAR_GAYA, KUNCI_SIMPAN, cariGaya, gayaAwal, type GayaId } from './gaya/daftar';
 import { IDLE_LABEL, idleAt, isNight, isoDay, lapseAt, missionBoard, officeDesks, params as readParams, type DeskState, type IdleSpot } from './office';
 import { adaptLiveDesks, createPollingController, determineLiveMode } from './live/live';
-import { getApiBaseUrl, getToken, isMockMode, listAgents } from './api';
+import { clearToken, getApiBaseUrl, getToken, isMockMode, listAgents } from './api';
+import { decideScreen, type Screen } from './shell/screen';
+import './shell/shell.css';
 
 const OfficeScene = lazy(() => import('./OfficeScene'));
 const AuthPanel = lazy(() => import('./auth/AuthPanel'));
+const ShellPanel = lazy(() => import('./shell/ShellPanel'));
 
 const HARI = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
 const BULAN = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
@@ -15,6 +18,11 @@ const hm = (d: Date) => `${String(d.getHours()).padStart(2, '0')}:${String(d.get
 
 export default function App() {
   const p = useMemo(() => readParams(new URLSearchParams(location.search)), []);
+  const [shellScreen] = useState<Screen>(() => decideScreen({
+    shellEnabled: import.meta.env.VITE_APP_SHELL === '1',
+    search: location.search,
+    hasToken: Boolean(getToken()),
+  }));
   const [now, setNow] = useState(() => new Date());
   const [t, setT] = useState(0);
   const [open, setOpen] = useState<DeskState | null>(null);
@@ -121,7 +129,7 @@ export default function App() {
   const latar = g.latar && (night ? g.latar.malam : g.latar.siang);
 
   return (
-    <div className="ko" data-night={night || !!g.malam || undefined} data-gaya={gaya} style={latar ? { background: latar } : undefined}>
+    <div className={shellScreen === 'login' || shellScreen === 'picker' ? 'ko ko-shell-preview' : 'ko'} data-night={night || !!g.malam || undefined} data-gaya={gaya} style={latar ? { background: latar } : undefined}>
       <div className="ko-stage">
         <Suspense fallback={<div className="ko-loading">Menyiapkan kantor…</div>}>
           <OfficeScene
@@ -256,7 +264,18 @@ export default function App() {
           </div>
         </div>
       )}
-      {!p.rec && import.meta.env.VITE_SHOW_AUTH_PANEL === '1' && (
+      {(shellScreen === 'login' || shellScreen === 'picker') && (
+        <Suspense fallback={<div className="ko-loading">Menyiapkan akun…</div>}>
+          <ShellPanel initialScreen={shellScreen} />
+        </Suspense>
+      )}
+      {shellScreen === 'live' && (
+        <nav className="shell-live-actions" aria-label="Navigasi kantor live">
+          <a href="/">← Pilih kantor</a>
+          <button type="button" onClick={() => { clearToken(); window.location.assign('/'); }}>Keluar</button>
+        </nav>
+      )}
+      {shellScreen === 'demo' && !p.rec && import.meta.env.VITE_SHOW_AUTH_PANEL === '1' && (
         <Suspense fallback={null}>
           <AuthPanel />
         </Suspense>
