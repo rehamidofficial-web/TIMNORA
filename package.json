@@ -8,6 +8,10 @@
     "dev": "vite --port 5173",
     "build": "tsc -b && vite build",
     "test": "node scripts/test.mjs && node src/api/api.test.mjs && node src/auth/authLogic.test.mjs && node src/live/live.test.mjs",
+    "demo:seed": "node scripts/demo/seed-demo.mjs",
+    "demo:send": "node scripts/demo/send-events.mjs",
+    "demo:cleanup": "node scripts/demo/cleanup-demo.mjs",
+    "demo:smoke": "node scripts/demo/e2e-smoke.mjs",
     "rekam": "node scripts/rekam.mjs"
   },
   "dependencies": {

@@ -9,3 +9,4 @@ dist
 .DS_Store
 Thumbs.db
 server/src/generated/
+scripts/demo/.demo-state.json
