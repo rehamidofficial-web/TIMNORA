@@ -42,6 +42,9 @@ export default function AuthPanel() {
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
   const wasOpenRef = useRef(false);
+  // true hanya bila ada sesi yang pernah aktif (token lama saat halaman dibuka, atau setelah masuk berhasil).
+  // Dipakai agar banner "Sesi berakhir" tidak muncul saat login gagal (401 karena salah kata sandi).
+  const hadSessionRef = useRef(false);
 
   const mockActive = isAuthMockActive();
 
@@ -62,11 +65,15 @@ export default function AuthPanel() {
     onUnauthorized(() => {
       setUser(null);
       setWorkspaces([]);
-      setInfoMsg('Sesi berakhir, silakan masuk lagi.');
-      setErrorMsg(null);
+      if (hadSessionRef.current) {
+        setInfoMsg('Sesi berakhir, silakan masuk lagi.');
+        setErrorMsg(null);
+      }
+      hadSessionRef.current = false;
     });
 
     if (!mockActive && getToken()) {
+      hadSessionRef.current = true;
       setLoadingSession(true);
       loadAccountData().finally(() => setLoadingSession(false));
     }
@@ -111,6 +118,7 @@ export default function AuthPanel() {
     setInfoMsg(null);
     try {
       await login({ email: email.trim(), password });
+      hadSessionRef.current = true;
       setPassword('');
       await loadAccountData();
     } catch (err) {
@@ -136,6 +144,7 @@ export default function AuthPanel() {
       const trimmedEmail = email.trim();
       await register({ name: name.trim(), email: trimmedEmail, password });
       await login({ email: trimmedEmail, password });
+      hadSessionRef.current = true;
       setPassword('');
       setName('');
       await loadAccountData();

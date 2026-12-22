@@ -177,6 +177,72 @@ await test('timeout menghasilkan error yang jelas', async () => {
   );
 });
 
+// 8b. Timeout dibedakan dari gagal jaringan lewat kode REQUEST_TIMEOUT
+await test('timeout memakai kode REQUEST_TIMEOUT, jaringan gagal tetap NETWORK_UNAVAILABLE', async () => {
+  setMockLocation('');
+  setEnvBaseUrl('http://localhost:3000/api/v1');
+
+  const slowFetch = (_url, init) =>
+    new Promise((_resolve, reject) => {
+      init.signal.addEventListener('abort', () => {
+        const err = new Error('Aborted');
+        err.name = 'AbortError';
+        reject(err);
+      });
+    });
+
+  await assert.rejects(
+    () => api.createWorkspace({ name: 'Lambat' }, { fetchImpl: slowFetch, timeoutMs: 20 }),
+    (err) => {
+      assert.equal(err.code, 'REQUEST_TIMEOUT');
+      return true;
+    },
+  );
+
+  const failingFetch = async () => {
+    throw new TypeError('Failed to fetch');
+  };
+  await assert.rejects(
+    () => api.createWorkspace({ name: 'Putus' }, { fetchImpl: failingFetch }),
+    (err) => {
+      assert.equal(err.code, 'NETWORK_UNAVAILABLE');
+      return true;
+    },
+  );
+});
+
+// 8c. Masuk dan daftar menunggu 30 detik; permintaan lain tetap 8 detik
+await test('masuk dan daftar memakai batas waktu 30 detik, permintaan lain 8 detik', async () => {
+  setMockLocation('');
+  setEnvBaseUrl('http://localhost:3000/api/v1');
+  api.clearToken();
+
+  const okFetch = async (url) => {
+    const isLogin = String(url).endsWith('/auth/login');
+    const body = isLogin ? { accessToken: 'token-uji' } : [];
+    return new Response(JSON.stringify(body), { status: isLogin ? 200 : 201 });
+  };
+
+  const realSetTimeout = globalThis.setTimeout;
+  const delays = [];
+  globalThis.setTimeout = (fn, ms, ...rest) => {
+    delays.push(ms);
+    return realSetTimeout(fn, ms, ...rest);
+  };
+  try {
+    await api.login({ email: 'a@example.test', password: 'rahasia-uji' }, { fetchImpl: okFetch });
+    await api.register(
+      { name: 'Uji', email: 'a@example.test', password: 'rahasia-uji-1' },
+      { fetchImpl: okFetch },
+    );
+    await api.listWorkspaces({ fetchImpl: okFetch });
+  } finally {
+    globalThis.setTimeout = realSetTimeout;
+    api.clearToken();
+  }
+  assert.deepEqual(delays.slice(0, 3), [30000, 30000, 8000]);
+});
+
 // 9. Operasi mock mengubah data di memori saja
 await test('operasi mock mengubah data di memori', async () => {
   setMockLocation('?mock=1');

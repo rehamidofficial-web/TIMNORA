@@ -40,6 +40,12 @@ export interface WebhookEventPayload {
   };
 }
 
+export interface WebhookEventAcceptedResponse {
+  accepted: boolean;
+  event_id: string;
+  duplicate: boolean;
+}
+
 // Asal: model Office di prisma/schema.prisma
 export interface OfficeDto {
   id: string;
@@ -109,6 +115,49 @@ export interface AgentReportDto {
   createdAt: string;
 }
 
+export interface ActivityDto {
+  id: string;
+  agentId: string;
+  type: string;
+  title: string;
+  description: string | null;
+  status: ActivityStatus;
+  occurredAt: string;
+  startedAt: string | null;
+  completedAt: string | null;
+  createdAt: string;
+}
+
+export interface Page<T> {
+  items: T[];
+  nextCursor: string | null;
+}
+
+export interface AgentOverviewDto {
+  agent: AgentDto;
+  latestReport: AgentReportDto | null;
+  activities: ActivityDto[];
+}
+
+export interface DashboardItemDto {
+  agentId: string;
+  name: string;
+  text: string;
+  reportDate: string;
+}
+
+export interface DashboardSummaryDto {
+  totalAgents: number;
+  agentsByStatus: Record<AgentStatus, number>;
+  waitingItems: DashboardItemDto[];
+  urgentItems: DashboardItemDto[];
+  counts: {
+    waitingAgents: number;
+    urgentAgents: number;
+  };
+  generatedAt: string;
+}
+
 export interface WorkspaceDto {
   id: string;
   name: string;
@@ -116,4 +165,22 @@ export interface WorkspaceDto {
   role: WorkspaceRole;
   createdAt: string;
   updatedAt: string;
+}
+
+// Asal: model AgentConnection di prisma/schema.prisma (tanpa secretHash)
+export interface AgentConnectionDto {
+  id: string;
+  agentId: string;
+  connectionType: ConnectionType;
+  name: string;
+  tokenPrefix: string;
+  status: ConnectionStatus;
+  lastConnectedAt: string | null;
+  revokedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreatedAgentConnectionDto extends AgentConnectionDto {
+  token: string;
 }

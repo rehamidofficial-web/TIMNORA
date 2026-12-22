@@ -30,6 +30,16 @@ export interface ClientCallOptions {
   timeoutMs?: number;
 }
 
+/**
+ * Batas waktu khusus masuk dan daftar. Proses hash kata sandi di server bisa
+ * memakan waktu lebih lama dari batas bawaan (8 detik) pada komputer yang lambat.
+ */
+export const AUTH_TIMEOUT_MS = 30000;
+
+function authOpts(opts?: ClientCallOptions): ClientCallOptions {
+  return { ...opts, timeoutMs: opts?.timeoutMs ?? AUTH_TIMEOUT_MS };
+}
+
 async function readWithFallback<T>(
   apiCall: () => Promise<T>,
   mockCall: () => T,
@@ -60,7 +70,7 @@ async function writeWithoutFallback<T>(
     return { data, source: 'api' };
   } catch (err) {
     if (err instanceof NetworkUnavailableError) {
-      throw new ApiError(0, err.message, 'NETWORK_UNAVAILABLE');
+      throw new ApiError(0, err.message, err.timedOut ? 'REQUEST_TIMEOUT' : 'NETWORK_UNAVAILABLE');
     }
     throw err;
   }
@@ -86,7 +96,7 @@ export async function register(
   opts?: ClientCallOptions,
 ): Promise<ApiResult<AuthUserDto>> {
   return writeWithoutFallback(
-    () => requestJson<AuthUserDto>('/auth/register', reqOpts('POST', input, opts)),
+    () => requestJson<AuthUserDto>('/auth/register', reqOpts('POST', input, authOpts(opts))),
     () => ({ ...mockStore.user, name: input.name, email: input.email }),
   );
 }
@@ -99,7 +109,7 @@ export async function login(
     async () => {
       const res = await requestJson<AuthLoginResponseDto>(
         '/auth/login',
-        reqOpts('POST', input, opts),
+        reqOpts('POST', input, authOpts(opts)),
       );
       setToken(res.accessToken);
       return res;

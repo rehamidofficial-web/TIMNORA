@@ -15,9 +15,13 @@ export class ApiError extends Error {
 }
 
 export class NetworkUnavailableError extends Error {
-  constructor(message = 'Backend tidak dapat dihubungi') {
+  /** true bila gagal karena batas waktu terlampaui (server ada tetapi lambat membalas). */
+  readonly timedOut: boolean;
+
+  constructor(message = 'Backend tidak dapat dihubungi', timedOut = false) {
     super(message);
     this.name = 'NetworkUnavailableError';
+    this.timedOut = timedOut;
   }
 }
 
@@ -86,7 +90,7 @@ export async function requestJson<T>(path: string, options: RequestOptions = {})
   } catch (err) {
     clearTimeout(timer);
     if (err instanceof Error && err.name === 'AbortError') {
-      throw new NetworkUnavailableError(`Permintaan ke server timeout setelah ${timeoutMs}ms`);
+      throw new NetworkUnavailableError(`Permintaan ke server timeout setelah ${timeoutMs}ms`, true);
     }
     throw new NetworkUnavailableError('Gagal terhubung ke server');
   }
