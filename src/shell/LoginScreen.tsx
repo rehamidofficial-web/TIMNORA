@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { login, register } from '../api';
 import {
   isAuthMockActive,
@@ -7,16 +7,19 @@ import {
   validateRegisterInput,
 } from '../auth/authLogic';
 
-type AuthTab = 'login' | 'register';
+export type AuthMode = 'login' | 'register';
 
 export default function LoginScreen({
+  mode: tab,
+  onModeChange,
   notice,
   onAuthenticated,
 }: {
+  mode: AuthMode;
+  onModeChange: (mode: AuthMode) => void;
   notice: string | null;
   onAuthenticated: () => void;
 }) {
-  const [tab, setTab] = useState<AuthTab>('login');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -24,6 +27,10 @@ export default function LoginScreen({
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const submittingRef = useRef(false);
+
+  useEffect(() => {
+    setErrorMsg(null);
+  }, [tab]);
   const mockActive = isAuthMockActive();
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
@@ -58,37 +65,26 @@ export default function LoginScreen({
     }
   };
 
-  const selectTab = (nextTab: AuthTab) => {
-    setTab(nextTab);
+  const switchMode = (next: AuthMode) => {
+    onModeChange(next);
     setErrorMsg(null);
   };
 
   return (
     <section className="shell-content" aria-labelledby="shell-auth-title">
       <h1 id="shell-auth-title" className="shell-heading">
-        {tab === 'login' ? 'Selamat datang kembali' : 'Buat akun TIMNORA'}
+        {tab === 'login' ? 'Masuk' : 'Buat akun'}
       </h1>
       <p className="shell-intro">
-        Masuk untuk memilih kantor dan melihat aktivitas agen AI Anda.
+        {tab === 'login' ? 'Belum punya akun? ' : 'Sudah punya akun? '}
+        <button
+          type="button"
+          className="shell-link"
+          onClick={() => switchMode(tab === 'login' ? 'register' : 'login')}
+        >
+          {tab === 'login' ? 'Buat akun' : 'Masuk'}
+        </button>
       </p>
-      <div className="shell-tabs" role="tablist" aria-label="Masuk atau daftar">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === 'login'}
-          onClick={() => selectTab('login')}
-        >
-          Masuk
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === 'register'}
-          onClick={() => selectTab('register')}
-        >
-          Daftar
-        </button>
-      </div>
 
       {mockActive && (
         <p className="shell-notice" role="status">
@@ -164,7 +160,6 @@ export default function LoginScreen({
       {errorMsg && (
         <p className="shell-error" role="alert" aria-live="polite">{errorMsg}</p>
       )}
-      <a className="shell-demo-link" href="?demo=1">Lihat demo kantor</a>
     </section>
   );
 }

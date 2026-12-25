@@ -5,6 +5,11 @@ import { DAFTAR_GAYA, KUNCI_SIMPAN, cariGaya, gayaAwal, type GayaId } from './ga
 import { IDLE_LABEL, idleAt, isNight, isoDay, lapseAt, missionBoard, officeDesks, params as readParams, type DeskState, type IdleSpot } from './office';
 import { adaptLiveDesks, createPollingController, determineLiveMode } from './live/live';
 import { clearToken, getApiBaseUrl, getToken, isMockMode, listAgents } from './api';
+import { buildBoardRows } from './live/board';
+import AgentDetailPanel from './live/AgentDetailPanel';
+import MissionBoardPanel from './live/MissionBoardPanel';
+import './live/rail.css';
+import { useLiveBoard } from './live/useLiveBoard';
 import { decideScreen, type Screen } from './shell/screen';
 import './shell/shell.css';
 
@@ -54,6 +59,7 @@ export default function App() {
     return gayaAwal(new URLSearchParams(location.search).get('gaya'), simpanan, GAYA);
   });
   const [pilihBuka, setPilihBuka] = useState(false);
+  const [railOpen, setRailOpen] = useState(() => window.innerWidth >= 700);
   const gantiGaya = (id: GayaId) => {
     setGaya(id);
     setPilihBuka(false);
@@ -79,13 +85,15 @@ export default function App() {
       };
       return () => void delete w.__koFrame;
     }
+    // Layar masuk dan dasbor tidak memakai waktu adegan; tanpa ini seluruh halaman dirender ulang 10x per detik.
+    if (shellScreen === 'login' || shellScreen === 'picker') return undefined;
     const start = performance.now();
     const id = window.setInterval(() => {
       setT((performance.now() - start) / 1000);
       setNow(new Date());
     }, 100);
     return () => window.clearInterval(id);
-  }, [p.rec]);
+  }, [p.rec, shellScreen]);
 
   useEffect(() => {
     if (!liveActive || liveMode.kind !== 'live') return;
@@ -121,6 +129,22 @@ export default function App() {
   const desks = liveAdapted?.desks ?? demoDesks;
   const otherAgentCount = liveAdapted?.otherCount ?? 0;
   const board = missionBoard(desks);
+  const liveBoard = useLiveBoard(
+    liveActive && liveMode.kind === 'live',
+    liveMode.kind === 'live' ? liveMode.workspaceId : '',
+    liveMode.kind === 'live' ? liveMode.officeId : '',
+  );
+  const boardRows = liveActive && liveSnapshot
+    ? buildBoardRows(
+        liveSnapshot as Parameters<typeof buildBoardRows>[0],
+        liveBoard.activities,
+      )
+    : [];
+  const missionCount = liveActive && liveBoard.summary
+    ? liveBoard.summary.counts.waitingAgents + liveBoard.summary.counts.urgentAgents
+    : board.items.length;
+  const officeTitle = liveActive ? liveBoard.officeName ?? 'Kantor' : KANTOR.nama;
+  const officeSubtitle = liveActive ? liveBoard.workspaceName ?? '' : KANTOR.subjudul;
   const night = isNight(time);
   const withBubble = desks.filter((d) => d.bubble);
   const spotKey = withBubble.length ? withBubble[Math.floor(t / 2.5) % withBubble.length]!.desk.key : null;
@@ -128,9 +152,31 @@ export default function App() {
   const idle = desks.filter((d) => d.doing.activity === 'siaga').length;
   const latar = g.latar && (night ? g.latar.malam : g.latar.siang);
 
+  const rail = liveActive && shellScreen !== 'login' && shellScreen !== 'picker';
+  const gayaNav = TAMPIL_PEMILIH_GAYA && !p.rec ? (
+    <nav className="ko-gaya" aria-label="Gaya 3D">
+          {pilihBuka && (
+            <ul>
+              {DAFTAR_GAYA.map((x) => (
+                <li key={x.id}>
+                  <button type="button" aria-pressed={x.id === gaya} title={x.ket} onClick={() => gantiGaya(x.id as GayaId)}>
+                    {x.nama}
+                    {x.jenis === 'paduan' && <small>dunia</small>}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          <button type="button" className="ko-gaya-btn" aria-expanded={pilihBuka} onClick={() => setPilihBuka((b) => !b)}>
+            Gaya: {g.nama}
+          </button>
+        </nav>
+  ) : null;
+
   return (
-    <div className={shellScreen === 'login' || shellScreen === 'picker' ? 'ko ko-shell-preview' : 'ko'} data-night={night || !!g.malam || undefined} data-gaya={gaya} style={latar ? { background: latar } : undefined}>
+    <div className={shellScreen === 'login' || shellScreen === 'picker' ? 'ko ko-shell-preview' : rail ? 'ko ko-railmode' : 'ko'} data-night={night || !!g.malam || undefined} data-gaya={gaya} style={latar ? { background: latar } : undefined}>
       <div className="ko-stage">
+        {shellScreen !== 'login' && shellScreen !== 'picker' && (
         <Suspense fallback={<div className="ko-loading">Menyiapkan kantor…</div>}>
           <OfficeScene
             desks={desks}
@@ -144,6 +190,7 @@ export default function App() {
             gaya={gaya}
           />
         </Suspense>
+        )}
         {g.tiltShift && <div className="ko-tilt" aria-hidden="true" />}
         <div className="ko-layer">
           {desks.map((d) => (
@@ -162,13 +209,13 @@ export default function App() {
         </div>
       </div>
 
-      <header className="ko-hud">
+      <header className={rail ? (railOpen ? 'ko-hud ko-hud-rail' : 'ko-hud ko-hud-rail is-collapsed') : 'ko-hud'}>
         <div className="ko-brand">
           <span className="ko-live" />
           <div>
-            <b>{KANTOR.nama}</b>
+            <b>{officeTitle}</b>
             <small>
-              {KANTOR.subjudul} · {working} bekerja · {idle} santai · {board.items.length} misi
+              {officeSubtitle ? `${officeSubtitle} · ` : ''}{working} bekerja · {idle} santai · {missionCount} misi
               {!p.rec && (
                 <>
                   {' · '}
@@ -191,6 +238,28 @@ export default function App() {
             {HARI[now.getDay()]}, {now.getDate()} {BULAN[now.getMonth()]} {now.getFullYear()}
           </small>
         </div>
+        {rail && (
+          <>
+            <button
+              type="button"
+              className="ko-rail-toggle"
+              aria-expanded={railOpen}
+              aria-label={railOpen ? 'Ciutkan panel kiri' : 'Buka panel kiri'}
+              onClick={() => setRailOpen((value) => !value)}
+            >
+              {railOpen ? '‹' : '›'}
+            </button>
+            <div className="ko-rail-tools">
+              {shellScreen === 'live' && (
+                <div className="ko-rail-actions">
+                  <a href="/">← Pilih kantor</a>
+                  <button type="button" onClick={() => { clearToken(); window.location.assign('/'); }}>Keluar</button>
+                </div>
+              )}
+              {gayaNav}
+            </div>
+          </>
+        )}
       </header>
 
       {lapse && (!p.rec || lapse.inAct < 3) && (
@@ -199,6 +268,14 @@ export default function App() {
         </p>
       )}
 
+      {liveActive ? (
+        <MissionBoardPanel
+          rows={boardRows}
+          summary={liveBoard.summary}
+          failed={liveBoard.failed}
+          updatedAt={liveBoard.updatedAt}
+        />
+      ) : (
       <aside className="ko-mini">
         <h2>Mission Board</h2>
         <ul>
@@ -219,28 +296,20 @@ export default function App() {
           </dl>
         )}
       </aside>
-
-      {TAMPIL_PEMILIH_GAYA && !p.rec && (
-        <nav className="ko-gaya" aria-label="Gaya 3D">
-          {pilihBuka && (
-            <ul>
-              {DAFTAR_GAYA.map((x) => (
-                <li key={x.id}>
-                  <button type="button" aria-pressed={x.id === gaya} title={x.ket} onClick={() => gantiGaya(x.id as GayaId)}>
-                    {x.nama}
-                    {x.jenis === 'paduan' && <small>dunia</small>}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-          <button type="button" className="ko-gaya-btn" aria-expanded={pilihBuka} onClick={() => setPilihBuka((b) => !b)}>
-            Gaya: {g.nama}
-          </button>
-        </nav>
       )}
 
-      {open && (
+      {!rail && gayaNav}
+
+      {open && liveActive && liveMode.kind === 'live' && (
+        <AgentDetailPanel
+          workspaceId={liveMode.workspaceId}
+          agentId={open.agen.key}
+          name={open.agen.nama}
+          role={open.agen.tugas}
+          onClose={() => setOpen(null)}
+        />
+      )}
+      {open && !(liveActive && liveMode.kind === 'live') && (
         <div className="ko-sheet" role="dialog" aria-label={open.agen.nama} onClick={() => setOpen(null)}>
           <div className="ko-sheet-in" onClick={(e) => e.stopPropagation()}>
             <h3>
@@ -269,7 +338,7 @@ export default function App() {
           <ShellPanel initialScreen={shellScreen} />
         </Suspense>
       )}
-      {shellScreen === 'live' && (
+      {shellScreen === 'live' && !rail && (
         <nav className="shell-live-actions" aria-label="Navigasi kantor live">
           <a href="/">← Pilih kantor</a>
           <button type="button" onClick={() => { clearToken(); window.location.assign('/'); }}>Keluar</button>

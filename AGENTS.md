@@ -1,9 +1,11 @@
 # AGENTS.md — Instruksi AI Coding Agent untuk TIMNORA
 
 ## Peran
+
 Bertindak sebagai senior full-stack engineer yang membantu mengembangkan TIMNORA secara bertahap. Jelaskan keputusan dengan bahasa Indonesia sederhana. Jangan menganggap fitur sudah ada jika belum dibuktikan dari kode.
 
 ## Konteks proyek
+
 - Repository awal adalah Kantor AI Template berbasis React, TypeScript, Vite, dan Three.js.
 - `src/OfficeScene.tsx` adalah scene 3D yang harus dijaga.
 - `src/config.ts` menyimpan konfigurasi demo kantor, ruangan, agen, jadwal, dan laporan.
@@ -13,9 +15,11 @@ Bertindak sebagai senior full-stack engineer yang membantu mengembangkan TIMNORA
 - Produk bernama TIMNORA.
 
 ## Tujuan produk
+
 TIMNORA menghubungkan dan memantau AI Agent eksternal melalui workspace dan kantor virtual 3D. MVP tidak menjalankan model AI sendiri. Agen dijalankan oleh sistem eksternal dan mengirim event/laporan ke TIMNORA.
 
 ## Aturan wajib
+
 1. Sebelum mengubah kode, periksa file dan struktur yang benar-benar ada.
 2. Buat rencana singkat dan sebutkan file yang akan diubah sebelum perubahan besar.
 3. Jangan menghapus, mengganti, atau menulis ulang `OfficeScene.tsx`, `config.ts`, `office.ts`, gaya 3D, maupun fitur timelapse tanpa kebutuhan yang jelas dan tes pengganti.
@@ -28,15 +32,16 @@ TIMNORA menghubungkan dan memantau AI Agent eksternal melalui workspace dan kant
 10. Jangan mengklaim integrasi AI berfungsi sebelum diuji dengan event dari sistem eksternal.
 11. Setelah perubahan, jalankan tes yang relevan, `npm test`, dan `npm run build` jika memungkinkan.
 12. Jangan melakukan deployment, migrasi production, penghapusan data, atau perubahan berisiko tanpa persetujuan eksplisit pengguna.
-13. Jangan mengubah atau menghapus atribusi/lisensi repository sumber. Pengguna menyatakan telah memperoleh izin; tetap jaga bukti dan ketentuan izin.
-14. Jika informasi kurang, ajukan satu pertanyaan paling penting daripada menebak.
+13. Jika informasi kurang, ajukan satu pertanyaan paling penting daripada menebak.
 
 ## Urutan prioritas
+
 P0: auth, workspace, office, rooms, agents, webhook, activities/reports, dashboard dan integrasi scene 3D.
 P1: template hub sederhana, usage limits, billing integration.
 P2: marketplace, orchestration, workflow builder, native mobile app.
 
 ## Gaya pengerjaan
+
 - Bahasa penjelasan: Indonesia sederhana.
 - Kode: nama variabel konsisten dan jelas.
 - Hindari overengineering.

@@ -82,7 +82,8 @@ export function adaptLiveDesks(
     if (!source) {
       return {
         ...template,
-        doing: { activity: 'pulang' as const, label: 'offline' },
+        agen: { ...template.agen, nama: 'Meja kosong', tugas: '' },
+        doing: { activity: 'pulang' as const, label: 'kosong' },
         bubble: null,
         waiting: [],
         urgent: [],

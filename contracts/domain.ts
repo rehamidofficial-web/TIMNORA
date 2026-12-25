@@ -128,6 +128,18 @@ export interface ActivityDto {
   createdAt: string;
 }
 
+export type DecisionValue = 'APPROVED' | 'REJECTED' | 'NOTE';
+
+export interface DecisionDto {
+  id: string;
+  agentId: string;
+  item: string;
+  decision: DecisionValue;
+  note: string | null;
+  decidedByUserId: string | null;
+  decidedAt: string;
+}
+
 export interface Page<T> {
   items: T[];
   nextCursor: string | null;

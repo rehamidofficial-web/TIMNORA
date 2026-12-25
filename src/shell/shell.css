@@ -1,94 +1,133 @@
-.ko.ko-shell-preview .ko-stage {
-  left: 460px;
-  right: 0;
-  width: auto;
-  pointer-events: none;
-}
-
-.ko-shell-preview .ko-layer,
-.ko-shell-preview .ko-hud,
-.ko-shell-preview .ko-mini,
-.ko-shell-preview .ko-gaya,
-.ko-shell-preview .ko-act,
-.ko-shell-preview .ko-sheet {
-  display: none;
-}
+/* Tampilan masuk dan pilih kantor: kartu terbelah (formulir kiri, foto kanan).
+   Warna aksen cukup diganti di satu tempat: --shell-accent. */
 
 .shell-layout {
+  --shell-accent: #0f3d3e;
+  --shell-accent-hover: #17595b;
+  --shell-ink: #14201f;
+  --shell-muted: #5b6b6b;
+  --shell-line: #d9e1e0;
+  --shell-field: #f3f6f5;
   position: fixed;
   z-index: 30;
   inset: 0;
-  pointer-events: none;
+  display: grid;
+  place-items: center;
+  padding: 24px 24px 56px;
+  overflow: auto;
+  background:
+    radial-gradient(900px 500px at 15% 0%, rgb(23 89 91 / 0.28), transparent 60%),
+    #0e1215;
+  color: var(--shell-ink);
+  font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
 }
 
-.shell-panel {
-  position: absolute;
-  inset: 0 auto 0 0;
-  width: 460px;
-  max-width: 100vw;
-  overflow-y: auto;
-  padding: 48px 40px 72px;
+.shell-layout *,
+.shell-layout *::before,
+.shell-layout *::after {
+  box-sizing: border-box;
+}
+
+.shell-card {
+  display: grid;
+  grid-template-columns: minmax(380px, 42%) 1fr;
+  width: min(1120px, 100%);
+  height: min(700px, calc(100vh - 72px));
+  min-height: 560px;
+  overflow: hidden;
+  border-radius: 24px;
   background: #fff;
-  color: #172033;
-  box-shadow: 12px 0 40px rgb(15 23 42 / 0.12);
-  pointer-events: auto;
-  animation: shell-enter 180ms ease-out both;
+  box-shadow: 0 30px 80px rgb(0 0 0 / 0.5);
+  animation: shell-enter 220ms ease-out both;
+}
+
+/* ---------- Kiri: formulir ---------- */
+
+.shell-side {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 36px 44px 24px;
+  overflow-y: auto;
 }
 
 .shell-brand {
-  margin-bottom: 52px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--shell-accent);
+}
+
+.shell-brand-mark {
+  width: 32px;
+  height: 32px;
+  flex: none;
 }
 
 .shell-wordmark {
-  color: #172033;
-  font-size: 20px;
+  color: var(--shell-ink);
+  font-size: 17px;
   font-weight: 800;
-  letter-spacing: 0.12em;
+  letter-spacing: 0.14em;
   text-decoration: none;
 }
 
-.shell-brand p,
-.shell-intro {
-  margin: 8px 0 0;
-  color: #475569;
-  font-size: 13px;
-  line-height: 1.6;
+.shell-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 12px 0;
+}
+
+.shell-content {
+  width: 100%;
 }
 
 .shell-heading {
   margin: 0;
-  color: #172033;
-  font-size: 24px;
-  line-height: 1.3;
+  font-size: 30px;
+  line-height: 1.2;
+  font-weight: 800;
   letter-spacing: -0.03em;
 }
 
-.shell-tabs {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 4px;
-  margin: 28px 0 22px;
-  padding: 4px;
-  border-radius: 12px;
-  background: #f1f5f9;
+.shell-intro {
+  margin: 8px 0 0;
+  color: var(--shell-muted);
+  font-size: 14px;
+  line-height: 1.6;
 }
 
-.shell-tabs button {
-  min-height: 40px;
+.shell-link {
+  padding: 0;
   border: 0;
-  border-radius: 9px;
-  background: transparent;
-  color: #475569;
+  background: none;
+  color: var(--shell-accent);
   font: inherit;
-  font-size: 14px;
-  font-weight: 600;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
   cursor: pointer;
 }
 
-.shell-tabs button[aria-selected='true'] {
-  background: #fff;
-  color: #1d4ed8;
-  box-shadow: 0 1px 4px rgb(15 23 42 / 0.12);
+.shell-notice,
+.shell-message {
+  margin: 18px 0 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.shell-notice {
+  background: #fff7e6;
+  color: #7a4b00;
+}
+
+.shell-message {
+  background: #e8f4f3;
+  color: #0f4a4c;
 }
 
 .shell-form,
@@ -98,7 +137,8 @@
 }
 
 .shell-form {
-  gap: 18px;
+  gap: 13px;
+  margin-top: 20px;
 }
 
 .shell-field {
@@ -106,7 +146,6 @@
 }
 
 .shell-field label {
-  color: #263449;
   font-size: 13px;
   font-weight: 650;
 }
@@ -114,33 +153,36 @@
 .shell-field input,
 .shell-field select {
   width: 100%;
-  height: 44px;
-  padding: 0 12px;
-  border: 1px solid #cbd5e1;
-  border-radius: 10px;
-  background: #fff;
-  color: #172033;
+  height: 46px;
+  padding: 0 14px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: var(--shell-field);
+  color: var(--shell-ink);
   font: inherit;
   font-size: 14px;
+  transition: border-color 120ms, background 120ms;
 }
 
-.shell-field input:focus-visible,
-.shell-field select:focus-visible,
-.shell-password button:focus-visible,
-.shell-tabs button:focus-visible,
-.shell-submit:focus-visible,
-.shell-logout:focus-visible,
-.shell-open-office:focus-visible,
-.shell-retry:focus-visible,
-.shell-live-actions :focus-visible {
-  outline: 3px solid #93c5fd;
-  outline-offset: 2px;
+.shell-field input::placeholder {
+  color: #8a9797;
+}
+
+.shell-field input:hover,
+.shell-field select:hover {
+  border-color: var(--shell-line);
+}
+
+.shell-field input:focus,
+.shell-field select:focus {
+  border-color: var(--shell-accent);
+  background: #fff;
+  outline: none;
+  box-shadow: 0 0 0 3px rgb(15 61 62 / 0.16);
 }
 
 .shell-password {
   position: relative;
-  display: flex;
-  align-items: center;
 }
 
 .shell-password input {
@@ -149,201 +191,264 @@
 
 .shell-password button {
   position: absolute;
+  top: 50%;
   right: 8px;
-  padding: 5px 7px;
+  transform: translateY(-50%);
+  padding: 6px 10px;
   border: 0;
-  border-radius: 6px;
+  border-radius: 8px;
   background: transparent;
-  color: #1d4ed8;
+  color: var(--shell-accent);
   font: inherit;
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 700;
   cursor: pointer;
 }
 
-.shell-password button:disabled {
-  cursor: not-allowed;
-  opacity: 0.55;
+.shell-password button:hover:not(:disabled) {
+  background: rgb(15 61 62 / 0.08);
 }
 
 .shell-hint {
-  color: #475569;
+  color: var(--shell-muted);
   font-size: 12px;
 }
 
 .shell-submit,
 .shell-open-office {
-  min-height: 44px;
+  min-height: 48px;
   border: 0;
-  border-radius: 10px;
-  background: #2563eb;
+  border-radius: 999px;
+  background: var(--shell-accent);
   color: #fff;
   font: inherit;
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 700;
   cursor: pointer;
-  transition: background-color 140ms ease;
+  transition: background 120ms, transform 120ms;
+}
+
+.shell-submit {
+  margin-top: 6px;
+  width: 100%;
 }
 
 .shell-submit:hover:not(:disabled),
 .shell-open-office:hover {
-  background: #1d4ed8;
+  background: var(--shell-accent-hover);
 }
 
-.shell-submit:disabled {
-  cursor: not-allowed;
+.shell-submit:active:not(:disabled),
+.shell-open-office:active {
+  transform: scale(0.99);
+}
+
+.shell-submit:disabled,
+.shell-password button:disabled {
   opacity: 0.6;
-}
-
-.shell-demo-link {
-  display: inline-block;
-  margin-top: 22px;
-  color: #1d4ed8;
-  font-size: 13px;
-  font-weight: 600;
-  text-underline-offset: 3px;
-}
-
-.shell-error,
-.shell-message,
-.shell-notice,
-.shell-empty,
-.shell-state {
-  margin: 0;
-  border-radius: 10px;
-  font-size: 13px;
-  line-height: 1.55;
+  cursor: not-allowed;
 }
 
 .shell-error {
-  color: #991b1b;
-}
-
-.shell-form .shell-error,
-.shell-error-state {
+  margin: 14px 0 0;
   padding: 10px 12px;
-  border: 1px solid #fecaca;
   border-radius: 10px;
-  background: #fef2f2;
+  background: #fdecec;
+  color: #a12121;
+  font-size: 13px;
+  line-height: 1.5;
 }
 
-.shell-message,
-.shell-notice {
-  margin-bottom: 16px;
-  padding: 10px 12px;
-  border: 1px solid #bfdbfe;
-  background: #eff6ff;
-  color: #1e3a8a;
+.shell-foot {
+  color: #7d8b8b;
+  font-size: 12px;
 }
 
-.shell-notice {
-  margin-top: 16px;
-}
+/* ---------- Layar pilih kantor ---------- */
 
 .shell-picker-heading {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
-  margin-bottom: 28px;
 }
 
 .shell-logout,
 .shell-retry {
-  min-height: 36px;
-  padding: 0 12px;
-  border: 1px solid #cbd5e1;
-  border-radius: 9px;
+  padding: 9px 16px;
+  border: 1px solid var(--shell-line);
+  border-radius: 999px;
   background: #fff;
-  color: #263449;
+  color: var(--shell-ink);
   font: inherit;
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 650;
   cursor: pointer;
 }
 
-.shell-office-list {
-  display: grid;
+.shell-logout:hover,
+.shell-retry:hover {
+  background: var(--shell-field);
+}
+
+.shell-picker .shell-field {
+  margin-top: 20px;
+}
+
+.shell-state,
+.shell-empty {
+  margin: 24px 0 0;
+  padding: 18px;
+  border: 1px dashed var(--shell-line);
+  border-radius: 14px;
+  color: var(--shell-muted);
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.shell-error-state {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
   gap: 12px;
-  margin-top: 22px;
+  margin-top: 12px;
+}
+
+.shell-office-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 24px;
 }
 
 .shell-office-card {
   display: grid;
-  grid-template-columns: 42px minmax(0, 1fr);
-  gap: 12px;
+  grid-template-columns: auto 1fr;
+  gap: 12px 14px;
+  align-items: center;
   padding: 16px;
-  border: 1px solid #e2e8f0;
-  border-radius: 14px;
+  border: 1px solid var(--shell-line);
+  border-radius: 16px;
   background: #fff;
-  box-shadow: 0 4px 14px rgb(15 23 42 / 0.04);
+  transition: border-color 120ms, box-shadow 120ms;
+}
+
+.shell-office-card:hover {
+  border-color: #b5c6c5;
+  box-shadow: 0 6px 20px rgb(15 61 62 / 0.08);
 }
 
 .shell-office-icon {
   display: grid;
+  place-items: center;
   width: 42px;
   height: 42px;
-  place-items: center;
   border-radius: 12px;
-  background: #eff6ff;
-  color: #2563eb;
-  font-size: 24px;
+  background: #e5f0ef;
+  color: var(--shell-accent);
+  font-size: 18px;
 }
 
 .shell-office-detail h2 {
-  margin: 2px 0 4px;
-  color: #172033;
+  margin: 0;
   font-size: 15px;
+  font-weight: 750;
 }
 
 .shell-office-detail p {
-  margin: 0;
-  color: #475569;
+  margin: 2px 0 0;
+  color: var(--shell-muted);
   font-size: 12px;
 }
 
 .shell-open-office {
   grid-column: 1 / -1;
   width: 100%;
-  min-height: 40px;
-  font-size: 13px;
 }
 
-.shell-empty,
-.shell-state {
-  margin-top: 18px;
-  padding: 14px;
-  background: #f1f5f9;
-  color: #334155;
+/* ---------- Kanan: foto ---------- */
+
+.shell-hero {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 28px 36px 36px;
+  color: #fff;
+  background:
+    linear-gradient(180deg, rgb(8 22 24 / 0.35) 0%, rgb(8 22 24 / 0) 28%, rgb(8 22 24 / 0.55) 62%, rgb(6 18 20 / 0.92) 100%),
+    url('./assets/hero-kantor.jpg') 40% 22% / cover no-repeat,
+    #1a2b2d;
 }
 
-.shell-error-state {
-  margin-top: 18px;
-}
-
-.shell-error-state .shell-retry {
-  margin-top: 10px;
-}
-
-.shell-preview-label {
-  position: absolute;
-  right: 20px;
-  bottom: 18px;
-  margin: 0;
-  padding: 7px 11px;
-  border: 1px solid rgb(255 255 255 / 0.7);
+.shell-hero-badge {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border: 1px solid rgb(255 255 255 / 0.28);
   border-radius: 999px;
-  background: rgb(255 255 255 / 0.88);
-  color: #263449;
+  background: rgb(10 24 26 / 0.45);
   font-size: 12px;
-  box-shadow: 0 3px 12px rgb(15 23 42 / 0.12);
+  font-weight: 650;
+  backdrop-filter: blur(10px);
 }
+
+.shell-hero-badge i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #4ade80;
+  box-shadow: 0 0 0 3px rgb(74 222 128 / 0.25);
+}
+
+.shell-hero-copy {
+  max-width: 470px;
+}
+
+.shell-hero-copy h2 {
+  margin: 0;
+  font-size: clamp(28px, 3.2vw, 40px);
+  line-height: 1.12;
+  font-weight: 800;
+  letter-spacing: -0.035em;
+}
+
+.shell-hero-copy p {
+  margin: 14px 0 0;
+  color: rgb(255 255 255 / 0.84);
+  font-size: 14px;
+  line-height: 1.65;
+}
+
+/* ---------- Fokus keyboard ---------- */
+
+.shell-link:focus-visible,
+.shell-password button:focus-visible,
+.shell-submit:focus-visible,
+.shell-logout:focus-visible,
+.shell-retry:focus-visible,
+.shell-open-office:focus-visible,
+.shell-wordmark:focus-visible {
+  outline: 3px solid #5eb3b5;
+  outline-offset: 2px;
+}
+
+.shell-live-actions :focus-visible {
+  outline: 3px solid #fff;
+  outline-offset: 2px;
+}
+
+/* ---------- Tombol di layar live (tidak menimpa jam, HUD, atau kredit) ---------- */
 
 .shell-live-actions {
   position: fixed;
   z-index: 30;
-  top: 18px;
-  right: 18px;
+  top: 20px;
+  left: 50%;
+  transform: translateX(-50%);
   display: flex;
   gap: 8px;
   align-items: center;
@@ -351,15 +456,16 @@
 
 .shell-live-actions a,
 .shell-live-actions button {
-  padding: 8px 11px;
-  border: 1px solid rgb(255 255 255 / 0.35);
-  border-radius: 9px;
+  padding: 8px 13px;
+  border: 1px solid rgb(255 255 255 / 0.3);
+  border-radius: 999px;
   background: rgb(15 23 42 / 0.82);
   color: #fff;
   font: inherit;
   font-size: 12px;
   font-weight: 600;
   text-decoration: none;
+  white-space: nowrap;
   cursor: pointer;
   backdrop-filter: blur(8px);
 }
@@ -370,37 +476,82 @@
 }
 
 @keyframes shell-enter {
-  from { opacity: 0; transform: translateX(-8px); }
-  to { opacity: 1; transform: translateX(0); }
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* ---------- Responsif ---------- */
+
+@media (max-width: 1000px) {
+  .shell-card {
+    grid-template-columns: minmax(360px, 46%) 1fr;
+  }
+
+  .shell-hero {
+    padding: 24px;
+  }
+}
+
+@media (max-width: 900px) {
+  .shell-live-actions {
+    top: 98px;
+    left: 16px;
+    transform: none;
+  }
 }
 
 @media (max-width: 759px) {
-  .ko.ko-shell-preview .ko-stage {
-    display: none;
+  .shell-layout {
+    padding: 0;
+    place-items: stretch;
+    background: #fff;
   }
 
-  .shell-panel {
+  .shell-card {
+    display: block;
     width: 100%;
-    padding: 32px 24px 72px;
+    height: auto;
+    min-height: 100%;
+    border-radius: 0;
     box-shadow: none;
+    animation: none;
   }
 
-  .shell-brand {
-    margin-bottom: 38px;
+  .shell-side {
+    min-height: 100vh;
+    padding: 28px 24px 72px;
+    overflow: visible;
   }
 
-  .shell-preview-label {
+  .shell-hero {
     display: none;
+  }
+
+  .shell-heading {
+    font-size: 26px;
+  }
+}
+
+@media (max-height: 640px) and (min-width: 760px) {
+  .shell-card {
+    height: auto;
+    min-height: 0;
+  }
+
+  .shell-layout {
+    place-items: start center;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .shell-panel {
+  .shell-card {
     animation: none;
   }
 
   .shell-submit,
-  .shell-open-office {
+  .shell-open-office,
+  .shell-field input,
+  .shell-office-card {
     transition: none;
   }
 }

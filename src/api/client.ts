@@ -1,4 +1,16 @@
-import type { AgentDto, OfficeDto, OfficeRoomDto } from '../../contracts/domain';
+import type {
+  ActivityDto,
+  AgentOverviewDto,
+  AgentConnectionDto,
+  AgentDto,
+  DashboardSummaryDto,
+  Page,
+  CreatedAgentConnectionDto,
+  DecisionDto,
+  DecisionValue,
+  OfficeDto,
+  OfficeRoomDto,
+} from '../../contracts/domain';
 import {
   ApiError,
   isMockMode,
@@ -529,5 +541,144 @@ export async function deleteAgent(
       if (idx === -1) throw new ApiError(404, 'Agent tidak ditemukan', 'NOT_FOUND');
       mockStore.agents.splice(idx, 1);
     },
+  );
+}
+
+// --- Connections (token koneksi agen) ---
+
+function connectionsNeedServer(): never {
+  throw new ApiError(0, 'Koneksi agen memerlukan server', 'NETWORK_UNAVAILABLE');
+}
+
+export async function listConnections(
+  workspaceId: string,
+  agentId: string,
+  opts?: ClientCallOptions,
+): Promise<ApiResult<AgentConnectionDto[]>> {
+  return writeWithoutFallback(
+    () =>
+      requestJson<AgentConnectionDto[]>(
+        `/workspaces/${workspaceId}/agents/${agentId}/connections`,
+        reqOpts('GET', undefined, opts),
+      ),
+    connectionsNeedServer,
+  );
+}
+
+/** Token hanya ada di hasil panggilan ini; server tidak menyimpannya dalam bentuk asli. */
+export async function createConnection(
+  workspaceId: string,
+  agentId: string,
+  input: { name?: string },
+  opts?: ClientCallOptions,
+): Promise<ApiResult<CreatedAgentConnectionDto>> {
+  return writeWithoutFallback(
+    () =>
+      requestJson<CreatedAgentConnectionDto>(
+        `/workspaces/${workspaceId}/agents/${agentId}/connections`,
+        reqOpts('POST', input, opts),
+      ),
+    connectionsNeedServer,
+  );
+}
+
+export async function revokeConnection(
+  workspaceId: string,
+  agentId: string,
+  connectionId: string,
+  opts?: ClientCallOptions,
+): Promise<ApiResult<AgentConnectionDto>> {
+  return writeWithoutFallback(
+    () =>
+      requestJson<AgentConnectionDto>(
+        `/workspaces/${workspaceId}/agents/${agentId}/connections/${connectionId}/revoke`,
+        reqOpts('POST', {}, opts),
+      ),
+    connectionsNeedServer,
+  );
+}
+
+// --- Ringkasan dan aktivitas (hanya baca, memerlukan server) ---
+
+export async function getDashboardSummary(
+  workspaceId: string,
+  query?: { officeId?: string },
+  opts?: ClientCallOptions,
+): Promise<ApiResult<DashboardSummaryDto>> {
+  const qs = query?.officeId ? `?officeId=${encodeURIComponent(query.officeId)}` : '';
+  return writeWithoutFallback(
+    () =>
+      requestJson<DashboardSummaryDto>(
+        `/workspaces/${workspaceId}/dashboard/summary${qs}`,
+        reqOpts('GET', undefined, opts),
+      ),
+    connectionsNeedServer,
+  );
+}
+
+export async function listActivities(
+  workspaceId: string,
+  query?: { agentId?: string; officeId?: string; limit?: number; cursor?: string },
+  opts?: ClientCallOptions,
+): Promise<ApiResult<Page<ActivityDto>>> {
+  const params = new URLSearchParams();
+  if (query?.agentId) params.set('agentId', query.agentId);
+  if (query?.officeId) params.set('officeId', query.officeId);
+  if (query?.limit) params.set('limit', String(query.limit));
+  if (query?.cursor) params.set('cursor', query.cursor);
+  const qs = params.toString() ? `?${params.toString()}` : '';
+  return writeWithoutFallback(
+    () =>
+      requestJson<Page<ActivityDto>>(
+        `/workspaces/${workspaceId}/activities${qs}`,
+        reqOpts('GET', undefined, opts),
+      ),
+    connectionsNeedServer,
+  );
+}
+
+export async function getAgentOverview(
+  workspaceId: string,
+  agentId: string,
+  opts?: ClientCallOptions,
+): Promise<ApiResult<AgentOverviewDto>> {
+  return writeWithoutFallback(
+    () =>
+      requestJson<AgentOverviewDto>(
+        `/workspaces/${workspaceId}/agents/${agentId}/overview`,
+        reqOpts('GET', undefined, opts),
+      ),
+    connectionsNeedServer,
+  );
+}
+
+export async function listDecisions(
+  workspaceId: string,
+  agentId: string,
+  opts?: ClientCallOptions,
+): Promise<ApiResult<DecisionDto[]>> {
+  return writeWithoutFallback(
+    () =>
+      requestJson<DecisionDto[]>(
+        `/workspaces/${workspaceId}/agents/${agentId}/decisions`,
+        reqOpts('GET', undefined, opts),
+      ),
+    connectionsNeedServer,
+  );
+}
+
+export async function createDecision(
+  workspaceId: string,
+  agentId: string,
+  input: { item: string; decision: DecisionValue; note?: string },
+  opts?: ClientCallOptions,
+): Promise<ApiResult<DecisionDto>> {
+  return writeWithoutFallback(
+    () =>
+      requestJson<DecisionDto>(
+        `/workspaces/${workspaceId}/agents/${agentId}/decisions`,
+        reqOpts('POST', input, opts),
+      ),
+    connectionsNeedServer,
   );
 }

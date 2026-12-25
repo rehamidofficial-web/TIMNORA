@@ -987,6 +987,66 @@ paths:
         '400': { description: officeId atau parameter tidak valid }
         '401': { description: Token tidak valid atau tidak ditemukan }
         '404': { description: Workspace atau kantor tidak ditemukan }
+  /workspaces/{workspaceId}/agents/{agentId}/decisions:
+    parameters:
+      - { name: workspaceId, in: path, required: true, schema: { type: string, format: uuid } }
+      - { name: agentId, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      summary: Daftar keputusan pengguna untuk satu agen (terbaru dulu, maks 100)
+      responses:
+        '200': { description: Daftar keputusan }
+        '404': { description: Agent tidak ditemukan }
+    post:
+      summary: Memberi keputusan atas satu item "menunggu keputusan" (OWNER, ADMIN, MEMBER)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [item, decision]
+              properties:
+                item: { type: string, maxLength: 500 }
+                decision: { type: string, enum: [APPROVED, REJECTED, NOTE] }
+                note: { type: string, maxLength: 1000, description: Wajib diisi bila decision = NOTE }
+      responses:
+        '201': { description: Keputusan tersimpan }
+        '400': { description: Data tidak valid }
+        '403': { description: Peran tidak boleh memberi keputusan (VIEWER) }
+        '404': { description: Agent tidak ditemukan }
+  /webhooks/agent-decisions:
+    get:
+      summary: Agen mengambil keputusan yang sudah diberikan pengguna
+      description: >
+        Autentikasi sama dengan /webhooks/agent-events (Bearer token koneksi). Mengembalikan keputusan untuk agen
+        pemilik token, urutan lama ke baru. Simpan `next_after` lalu kirim sebagai `after` pada panggilan berikutnya
+        agar hanya menerima keputusan baru.
+      security:
+        - webhookBearerAuth: []
+      parameters:
+        - { name: after, in: query, required: false, schema: { type: string, format: uuid } }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+      responses:
+        '200':
+          description: Daftar keputusan
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  decisions:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        decision_id: { type: string, format: uuid }
+                        item: { type: string }
+                        decision: { type: string, enum: [APPROVED, REJECTED, NOTE] }
+                        note: { type: string, nullable: true }
+                        decided_at: { type: string, format: date-time }
+                  next_after: { type: string, nullable: true }
+        '401': { description: Token koneksi tidak valid }
+        '429': { description: Terlalu banyak permintaan }
   /webhooks/agent-events:
     post:
       summary: Menerima event dari agen eksternal

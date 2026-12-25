@@ -1,0 +1,132 @@
+/* Panel kiri mode live: nama kantor, jam, tombol, dan gaya dalam satu kolom rapi. */
+.ko-railmode .ko-hud-rail {
+  inset: 16px auto auto 16px;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 8px;
+  width: min(320px, calc(100vw - 32px));
+  padding: 0;
+}
+.ko-hud-rail .ko-brand { position: relative; padding: 12px 46px 12px 16px; border-radius: 18px; pointer-events: auto; }
+.ko-hud-rail .ko-clock {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 10px;
+  margin: 0; padding: 10px 16px; border-radius: 18px; text-align: left;
+  background: rgb(27 19 48 / 0.82); color: #fff; backdrop-filter: blur(8px);
+  animation: kr-in 220ms ease-out both;
+}
+.ko-hud-rail .ko-clock b { font-size: 1.875rem; letter-spacing: -0.02em; }
+.ko-hud-rail .ko-clock small { text-align: right; font-size: 0.71875rem; line-height: 1.3; opacity: 0.8; }
+
+.ko-rail-toggle {
+  position: absolute; top: 10px; right: 10px; z-index: 1; pointer-events: auto;
+  width: 28px; height: 28px; border: 0; border-radius: 50%;
+  background: rgb(255 255 255 / 0.14); color: #fff; font: inherit; font-size: 1.125rem; line-height: 1; cursor: pointer;
+  transition: background 150ms;
+}
+.ko-rail-toggle:hover { background: rgb(255 255 255 / 0.28); }
+.ko-hud-rail.is-collapsed .ko-clock,
+.ko-hud-rail.is-collapsed .ko-rail-tools { display: none; }
+
+.ko-rail-tools { display: flex; flex-direction: column; gap: 8px; pointer-events: auto; animation: kr-in 260ms ease-out both; }
+.ko-rail-actions { display: flex; gap: 8px; }
+.ko-rail-actions a,
+.ko-rail-actions button,
+.ko-hud-rail .ko-gaya-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  min-height: 38px; padding: 8px 14px; border: 1px solid rgb(255 255 255 / 0.14); border-radius: 999px;
+  background: rgb(27 19 48 / 0.82); color: #fff; font: inherit; font-size: 0.8125rem; font-weight: 600;
+  text-decoration: none; white-space: nowrap; cursor: pointer; backdrop-filter: blur(8px);
+  transition: background 150ms, transform 150ms;
+}
+.ko-rail-actions a { flex: 1; }
+.ko-rail-actions button { flex: none; }
+.ko-rail-actions a:hover, .ko-rail-actions button:hover, .ko-hud-rail .ko-gaya-btn:hover { background: rgb(52 38 86 / 0.92); transform: translateY(-1px); }
+.ko-rail-actions a:focus-visible, .ko-rail-actions button:focus-visible, .ko-rail-toggle:focus-visible,
+.ko-hud-rail .ko-gaya-btn:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+
+.ko-hud-rail .ko-gaya { position: static; display: flex; flex-direction: column-reverse; justify-items: stretch; gap: 6px; }
+.ko-hud-rail .ko-gaya-btn { width: 100%; justify-content: space-between; }
+.ko-hud-rail .ko-gaya ul { max-height: min(34vh, 280px); background: #fff; box-shadow: 0 12px 36px rgb(0 0 0 / 0.3); }
+.ko-hud-rail .ko-live { flex: none; }
+
+@keyframes kr-in { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: translateY(0); } }
+
+/* Panel detail agen (menggantikan kartu putih di tengah) */
+.kd {
+  position: fixed; top: 16px; right: 16px; bottom: 16px; z-index: 6;
+  display: flex; flex-direction: column; width: min(400px, calc(100vw - 32px));
+  overflow: hidden; border-radius: 22px; background: #fff; color: #1b1330;
+  box-shadow: 0 20px 60px rgb(0 0 0 / 0.35); animation: kd-in 220ms ease-out both; outline: none;
+  font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+}
+.kd *, .kd *::before, .kd *::after { box-sizing: border-box; }
+.kd-head { display: flex; align-items: center; gap: 12px; padding: 18px 18px 14px; border-bottom: 1px solid #ece8f3; }
+.kd-avatar { display: grid; place-items: center; flex: none; width: 46px; height: 46px; border-radius: 50%; color: #fff; font-weight: 800; }
+.kd-title { flex: 1; min-width: 0; }
+.kd-title h2 { margin: 0; font-size: 1.0625rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kd-title p { margin: 2px 0 0; color: #6a6380; font-size: 0.8125rem; }
+.kd-close { width: 34px; height: 34px; border: 0; border-radius: 50%; background: #f3f0f8; color: #1b1330; font-size: 1.25rem; line-height: 1; cursor: pointer; }
+.kd-close:hover { background: #e7e1f1; }
+.kd-close:focus-visible { outline: 2px solid #271b3f; outline-offset: 2px; }
+.kd-body { flex: 1; overflow-y: auto; padding: 4px 18px 18px; }
+.kd-body section { padding: 14px 0; border-bottom: 1px solid #f0edf5; }
+.kd-body section:last-child { border-bottom: 0; }
+.kd-body h3 { margin: 0 0 6px; font-size: 0.6875rem; letter-spacing: 0.08em; text-transform: uppercase; color: #7a7391; }
+.kd-body p { margin: 0; font-size: 0.875rem; line-height: 1.55; overflow-wrap: anywhere; }
+.kd-status { display: flex; align-items: center; gap: 10px; padding: 14px 0 4px; }
+.kd-status small, .kd-muted { color: #7a7391; font-size: 0.75rem; }
+.kd-note, .kd-error { margin: 18px; font-size: 0.875rem; color: #6a6380; }
+.kd-error { padding: 10px 12px; border-radius: 10px; background: #fdecec; color: #a12121; }
+.kd-hint { margin-top: 10px !important; padding: 9px 11px; border-radius: 10px; background: #f4f1f9; color: #5b5473; font-size: 0.75rem !important; }
+.kd-chip { padding: 4px 11px; border-radius: 999px; font-size: 0.75rem; font-weight: 700; background: #eceff0; color: #4d5a60; }
+.kd-chip-busy { background: #dbeafe; color: #1e4fa3; }
+.kd-chip-wait { background: #fff0cc; color: #8a5a00; }
+.kd-chip-done { background: #dcf3e4; color: #17693a; }
+.kd-chip-bad { background: #fde1e1; color: #a12121; }
+.kd-list { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.kd-list li { padding: 8px 10px; border-radius: 10px; font-size: 0.8125rem; line-height: 1.45; overflow-wrap: anywhere; }
+.kd-list-urgent li { background: #fdecec; color: #8f1d1d; }
+.kd-list-wait li { background: #fff6dd; color: #6e4b00; }
+.kd-metrics { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 0; }
+.kd-metrics div { padding: 10px; border-radius: 12px; background: #f4f1f9; }
+.kd-metrics dd { margin: 0; font-size: 1.125rem; font-weight: 800; overflow-wrap: anywhere; }
+.kd-metrics dt { margin-top: 2px; color: #6a6380; font-size: 0.6875rem; }
+.kd-acts { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.kd-acts li { display: flex; gap: 10px; align-items: flex-start; }
+.kd-acts b { display: block; font-size: 0.8125rem; overflow-wrap: anywhere; }
+.kd-acts small { color: #7a7391; font-size: 0.71875rem; }
+.kd-dot { flex: none; width: 9px; height: 9px; margin-top: 5px; border-radius: 50%; background: #9aa9a8; }
+.kd-dot-busy { background: #3b82f6; } .kd-dot-wait { background: #f0a400; } .kd-dot-done { background: #1f9d55; } .kd-dot-bad { background: #d33; }
+
+@keyframes kd-in { from { opacity: 0; transform: translateX(16px); } to { opacity: 1; transform: translateX(0); } }
+
+@media (max-width: 700px) {
+  .kd { left: 12px; right: 12px; top: auto; bottom: 12px; width: auto; max-height: 72vh; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .kd, .ko-hud-rail .ko-clock, .ko-rail-tools { animation: none; }
+  .ko-rail-actions a, .ko-rail-actions button, .ko-hud-rail .ko-gaya-btn { transition: none; }
+}
+
+/* ---------- Keputusan di panel detail ---------- */
+.kd-decisions { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.kd-decision { padding: 10px 12px; border-radius: 12px; background: #fff6dd; color: #6e4b00; }
+.kd-decision p { margin: 0 0 8px; font-size: 0.8125rem; overflow-wrap: anywhere; }
+.kd-decision-approved { background: #e4f5ea; color: #17693a; }
+.kd-decision-rejected { background: #fde8e8; color: #a12121; }
+.kd-decision-approved p, .kd-decision-rejected p { margin-bottom: 4px; }
+.kd-decision-result { font-size: 0.75rem; font-weight: 700; }
+.kd-decision-note { display: block; margin-bottom: 6px; color: #5b5473; overflow-wrap: anywhere; }
+.kd-decision-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.kd-btn { padding: 6px 12px; border: 1px solid #d9d4e6; border-radius: 999px; background: #fff; color: #2b2540; font: inherit; font-size: 0.75rem; font-weight: 700; cursor: pointer; }
+.kd-btn:hover:not(:disabled) { background: #f4f1f9; }
+.kd-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+.kd-btn-ok { border-color: #17693a; background: #17693a; color: #fff; }
+.kd-btn-ok:hover:not(:disabled) { background: #11532d; }
+.kd-btn-no { border-color: #c23a3a; color: #a12121; }
+.kd-btn-no:hover:not(:disabled) { background: #fde8e8; }
+.kd-note-form { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-top: 8px; }
+.kd-note-form textarea { box-sizing: border-box; width: 100%; padding: 8px 10px; border: 1px solid #d9d4e6; border-radius: 10px; font: inherit; font-size: 0.8125rem; resize: vertical; }
