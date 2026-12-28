@@ -1,6 +1,7 @@
 import { useRef, useState, type FormEvent } from 'react';
 import type { AgentDto, OfficeDto } from '../../../contracts/domain';
 import Modal from './Modal';
+import RoomsModal from './RoomsModal';
 import { createOffice, deleteOffice } from '../../api';
 import { mapManageError, validateName } from './agentView';
 
@@ -25,6 +26,7 @@ export default function OfficesPage({
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const savingRef = useRef(false);
+  const [roomsOffice, setRoomsOffice] = useState<OfficeDto | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<OfficeDto | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -109,6 +111,9 @@ export default function OfficesPage({
                 <button type="button" className="dash-btn dash-btn-primary" onClick={() => openOffice(office.id)}>
                   Buka kantor 3D
                 </button>
+                <button type="button" className="dash-btn dash-btn-soft" onClick={() => setRoomsOffice(office)}>
+                  Ruangan
+                </button>
                 {canManage && (
                   <button
                     type="button"
@@ -148,6 +153,16 @@ export default function OfficesPage({
         </form>
       )}
 
+      {roomsOffice && (
+        <RoomsModal
+          workspaceId={workspaceId}
+          office={roomsOffice}
+          agents={agents}
+          canManage={canManage}
+          onChanged={onChanged}
+          onClose={() => setRoomsOffice(null)}
+        />
+      )}
       {deleteTarget && (
         <Modal title="Hapus kantor" onClose={() => (deleting ? undefined : setDeleteTarget(null))}>
           <div className="dash-form">

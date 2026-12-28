@@ -2,8 +2,36 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { ActivityStatus, Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { CreateDecisionDto, DecisionValue } from './dto/create-decision.dto.js';
+import type { CreateInstructionDto } from './dto/create-instruction.dto.js';
 
 export const DECISION_ACTIVITY_TYPE = 'decision';
+export const INSTRUCTION_ACTIVITY_TYPE = 'instruction';
+
+export interface InstructionDto {
+  id: string;
+  agentId: string;
+  text: string;
+  createdByUserId: string | null;
+  createdAt: string;
+}
+
+export function toInstructionDto(row: {
+  id: string;
+  agentId: string;
+  payload: unknown;
+  createdAt: Date;
+}): InstructionDto | null {
+  if (typeof row.payload !== 'object' || row.payload === null) return null;
+  const raw = row.payload as Record<string, unknown>;
+  if (raw.kind !== 'instruction' || typeof raw.text !== 'string') return null;
+  return {
+    id: row.id,
+    agentId: row.agentId,
+    text: raw.text,
+    createdByUserId: typeof raw.createdByUserId === 'string' ? raw.createdByUserId : null,
+    createdAt: row.createdAt.toISOString(),
+  };
+}
 
 export interface DecisionDto {
   id: string;
@@ -115,12 +143,11 @@ export class DecisionsService {
     return rows.map(toDecisionDto).filter((item): item is DecisionDto => item !== null);
   }
 
-  /** Untuk agen: keputusan lama lebih dulu, mulai setelah `after` (id keputusan terakhir yang sudah diterima). */
-  async listForAgent(agentId: string, after: string | undefined, limit: number) {
+  private async rowsAfter(agentId: string, type: string, after: string | undefined, limit: number) {
     let cursorWhere: Prisma.AgentActivityWhereInput = {};
     if (after) {
       const anchor = await this.prisma.agentActivity.findFirst({
-        where: { id: after, agentId, activityType: DECISION_ACTIVITY_TYPE },
+        where: { id: after, agentId, activityType: type },
         select: { id: true, createdAt: true },
       });
       if (!anchor) throw new BadRequestException('Parameter after tidak dikenal');
@@ -131,11 +158,16 @@ export class DecisionsService {
         ],
       };
     }
-    const rows = await this.prisma.agentActivity.findMany({
-      where: { agentId, activityType: DECISION_ACTIVITY_TYPE, ...cursorWhere },
+    return this.prisma.agentActivity.findMany({
+      where: { agentId, activityType: type, ...cursorWhere },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       take: limit,
     });
+  }
+
+  /** Untuk agen: keputusan lama lebih dulu, mulai setelah `after` (id keputusan terakhir yang sudah diterima). */
+  async listForAgent(agentId: string, after: string | undefined, limit: number) {
+    const rows = await this.rowsAfter(agentId, DECISION_ACTIVITY_TYPE, after, limit);
     const items = rows.map(toDecisionDto).filter((item): item is DecisionDto => item !== null);
     return {
       decisions: items.map((item) => ({
@@ -147,5 +179,59 @@ export class DecisionsService {
       })),
       next_after: items.length > 0 ? items[items.length - 1]!.id : (after ?? null),
     };
+  }
+
+  // ---------- Perintah dari pengguna ke agen ----------
+
+  async createInstruction(workspaceId: string, agentId: string, userId: string, dto: CreateInstructionDto): Promise<InstructionDto> {
+    await this.assertAgentInWorkspace(workspaceId, agentId);
+    const now = new Date();
+    const payload = { kind: 'instruction', text: dto.text, createdByUserId: userId };
+    const row = await this.prisma.agentActivity.create({
+      data: {
+        agentId,
+        activityType: INSTRUCTION_ACTIVITY_TYPE,
+        title: `Perintah: ${dto.text}`.slice(0, 160),
+        description: dto.text.slice(0, 2000),
+        status: ActivityStatus.COMPLETED,
+        startedAt: now,
+        completedAt: now,
+        payload: payload as unknown as Prisma.InputJsonValue,
+      },
+    });
+    return toInstructionDto(row)!;
+  }
+
+  async listInstructions(workspaceId: string, agentId: string, limit: number): Promise<InstructionDto[]> {
+    await this.assertAgentInWorkspace(workspaceId, agentId);
+    const rows = await this.prisma.agentActivity.findMany({
+      where: { agentId, activityType: INSTRUCTION_ACTIVITY_TYPE },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: limit,
+    });
+    return rows.map(toInstructionDto).filter((item): item is InstructionDto => item !== null);
+  }
+
+  async listInstructionsForAgent(agentId: string, after: string | undefined, limit: number) {
+    const rows = await this.rowsAfter(agentId, INSTRUCTION_ACTIVITY_TYPE, after, limit);
+    const items = rows.map(toInstructionDto).filter((item): item is InstructionDto => item !== null);
+    return {
+      instructions: items.map((item) => ({
+        instruction_id: item.id,
+        text: item.text,
+        created_at: item.createdAt,
+      })),
+      next_after: items.length > 0 ? items[items.length - 1]!.id : (after ?? null),
+    };
+  }
+
+  /** Profil agen untuk agen itu sendiri: nama, peran, dan instruksi tetap (kolom Tugas di dashboard). */
+  async getAgentProfile(agentId: string) {
+    const agent = await this.prisma.agent.findUnique({
+      where: { id: agentId },
+      select: { id: true, name: true, role: true, description: true },
+    });
+    if (!agent) throw new NotFoundException('Agent tidak ditemukan');
+    return { agent_id: agent.id, name: agent.name, role: agent.role, instructions: agent.description };
   }
 }

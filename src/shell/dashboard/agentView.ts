@@ -107,6 +107,22 @@ export function decisionsCurlExample(endpoint: string): string {
   ].join('\n');
 }
 
+/** Prompt siap tempel untuk AI apa pun yang bisa memanggil alamat web (Claude, Gemini, GPT, atau skrip sendiri). */
+export function agentConnectPrompt(baseUrl: string, origin: string): string {
+  const events = webhookUrl(baseUrl, origin);
+  const root = events.replace(/\/agent-events$/, '');
+  return [
+    'Kamu adalah agen yang terhubung ke TIMNORA. Semua permintaan memakai header:',
+    'Authorization: Bearer TOKEN_KONEKSI_ANDA',
+    '',
+    `1. Saat mulai, GET ${root}/agent-profile untuk membaca nama, peran, dan instruksi tetapmu (instructions).`,
+    `2. Laporkan pekerjaanmu dengan POST ${events} (JSON: event_id unik, event_type "agent.activity.updated", occurred_at waktu ISO, status IDLE/WORKING/WAITING/COMPLETED/ERROR, activity.title, report.summary, dan report.pending_items bila perlu keputusan manusia).`,
+    `3. Tiap beberapa detik, GET ${root}/agent-instructions?after=ID_TERAKHIR untuk perintah baru dari manusia, lalu kerjakan.`,
+    `4. Untuk item di pending_items, GET ${root}/agent-decisions?after=ID_TERAKHIR. Nilai decision: APPROVED (lanjutkan), REJECTED (batalkan), NOTE (baca note).`,
+    '5. Simpan next_after dari tiap jawaban dan kirim sebagai after pada panggilan berikutnya.',
+  ].join('\n');
+}
+
 export type PendingState = 'open' | 'approved' | 'rejected';
 
 export interface PendingEntry {

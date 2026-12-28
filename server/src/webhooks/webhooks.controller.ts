@@ -39,4 +39,22 @@ export class WebhooksController {
   getAgentDecisions(@Req() request: WebhookRequest, @Query() query: DecisionQueryDto) {
     return this.decisionsService.listForAgent(request.verifiedConnection!.agentId, query.after, query.limit);
   }
+
+  @Get('agent-instructions')
+  @UseGuards(WebhookTokenGuard)
+  @Header('Cache-Control', 'no-store')
+  getAgentInstructions(@Req() request: WebhookRequest, @Query() query: DecisionQueryDto) {
+    return this.decisionsService.listInstructionsForAgent(
+      request.verifiedConnection!.agentId,
+      query.after,
+      query.limit,
+    );
+  }
+
+  @Get('agent-profile')
+  @UseGuards(WebhookTokenGuard)
+  @Header('Cache-Control', 'no-store')
+  getAgentProfile(@Req() request: WebhookRequest) {
+    return this.decisionsService.getAgentProfile(request.verifiedConnection!.agentId);
+  }
 }

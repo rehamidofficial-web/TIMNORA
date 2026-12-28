@@ -140,6 +140,14 @@ export interface DecisionDto {
   decidedAt: string;
 }
 
+export interface InstructionDto {
+  id: string;
+  agentId: string;
+  text: string;
+  createdByUserId: string | null;
+  createdAt: string;
+}
+
 export interface Page<T> {
   items: T[];
   nextCursor: string | null;

@@ -77,4 +77,43 @@ describe('DecisionsService', () => {
   it('toDecisionDto mengabaikan payload yang bukan keputusan', () => {
     expect(toDecisionDto({ id: 'x', agentId: 'a', createdAt: new Date(), payload: null })).toBeNull();
   });
+
+  it('perintah disimpan sebagai aktivitas bertipe instruction', async () => {
+    const { service, prisma } = createService();
+    const result = await service.createInstruction('ws-a', 'agent-a', 'user-a', { text: 'Buat ringkasan minggu ini' });
+    expect(result).toMatchObject({ id: 'dec-1', text: 'Buat ringkasan minggu ini', createdByUserId: 'user-a' });
+    const data = prisma.agentActivity.create.mock.calls[0]![0].data;
+    expect(data.activityType).toBe('instruction');
+    expect(data.title).toBe('Perintah: Buat ringkasan minggu ini');
+  });
+
+  it('daftar perintah untuk agen: format snake_case', async () => {
+    const { service, prisma } = createService();
+    prisma.agentActivity.findMany.mockResolvedValue([
+      {
+        id: 'i1',
+        agentId: 'agent-a',
+        createdAt: new Date('2026-12-25T02:00:00Z'),
+        payload: { kind: 'instruction', text: 'Cek email', createdByUserId: 'u' },
+      },
+    ]);
+    const result = await service.listInstructionsForAgent('agent-a', undefined, 50);
+    expect(result).toEqual({
+      instructions: [{ instruction_id: 'i1', text: 'Cek email', created_at: '2026-12-25T02:00:00.000Z' }],
+      next_after: 'i1',
+    });
+  });
+
+  it('profil agen: instruksi tetap diambil dari kolom Tugas', async () => {
+    const { service, prisma } = createService();
+    (prisma.agent as Record<string, unknown>).findUnique = vi
+      .fn()
+      .mockResolvedValue({ id: 'agent-a', name: 'Lita', role: 'Desain', description: 'Jawab singkat' });
+    expect(await service.getAgentProfile('agent-a')).toEqual({
+      agent_id: 'agent-a',
+      name: 'Lita',
+      role: 'Desain',
+      instructions: 'Jawab singkat',
+    });
+  });
 });

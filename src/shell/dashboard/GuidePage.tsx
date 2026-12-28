@@ -1,11 +1,13 @@
 import { useState } from 'react';
 import { getApiBaseUrl } from '../../api';
-import { curlExample, decisionsCurlExample, decisionsPollUrl, webhookUrl } from './agentView';
+import { agentConnectPrompt, curlExample, decisionsCurlExample, decisionsPollUrl, webhookUrl } from './agentView';
 
 export default function GuidePage() {
   const endpoint = webhookUrl(getApiBaseUrl(), window.location.origin);
   const example = curlExample(endpoint);
   const decisionsExample = decisionsCurlExample(decisionsPollUrl(getApiBaseUrl(), window.location.origin));
+  const connectPrompt = agentConnectPrompt(getApiBaseUrl(), window.location.origin);
+  const [copiedPrompt, setCopiedPrompt] = useState(false);
   const [copied, setCopied] = useState(false);
 
   const copy = async () => {
@@ -14,6 +16,15 @@ export default function GuidePage() {
       setCopied(true);
     } catch {
       setCopied(false);
+    }
+  };
+
+  const copyPrompt = async () => {
+    try {
+      await navigator.clipboard.writeText(connectPrompt);
+      setCopiedPrompt(true);
+    } catch {
+      setCopiedPrompt(false);
     }
   };
 
@@ -68,6 +79,30 @@ export default function GuidePage() {
           next_after. Simpan next_after, lalu kirim sebagai after=... pada panggilan berikutnya agar hanya menerima
           keputusan baru. Teks item sama persis dengan yang dikirim agen di pending_items.
         </p>
+      </section>
+
+      <section className="dash-card">
+        <h2>Memberi perintah ke agen</h2>
+        <p className="dash-muted">
+          Ada dua cara. Pertama, isi kolom Instruksi agen (prompt) saat menambah atau mengubah agen; ini instruksi tetap
+          yang dibaca agen saat mulai (GET agent-profile). Kedua, klik agen di kantor 3D lalu tulis di kotak Beri perintah;
+          agen mengambilnya dengan GET agent-instructions memakai token yang sama.
+        </p>
+      </section>
+
+      <section className="dash-card">
+        <div className="dash-card-head">
+          <h2>Pakai AI apa saja</h2>
+          <button type="button" className="dash-btn dash-btn-soft" onClick={() => void copyPrompt()}>
+            {copiedPrompt ? 'Tersalin ✓' : 'Salin prompt'}
+          </button>
+        </div>
+        <p className="dash-muted">
+          TIMNORA tidak peduli AI apa yang dipakai. Selama AI atau skripnya bisa memanggil alamat web, ia bisa menjadi agen.
+          Tempel prompt ini ke AI Anda (misalnya yang punya akses internet atau alat HTTP), ganti TOKEN_KONEKSI_ANDA, lalu
+          agen akan melapor dan membaca perintah serta keputusan Anda.
+        </p>
+        <pre className="dash-code"><code>{connectPrompt}</code></pre>
       </section>
     </>
   );

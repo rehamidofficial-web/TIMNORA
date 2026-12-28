@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import type { AgentOverviewDto, DecisionDto, DecisionValue } from '../../contracts/domain';
-import { createDecision, getAgentOverview, listDecisions } from '../api';
+import type { AgentOverviewDto, DecisionDto, DecisionValue, InstructionDto } from '../../contracts/domain';
+import { createDecision, createInstruction, getAgentOverview, listDecisions, listInstructions } from '../api';
 import {
   activityLabel,
   activityTone,
@@ -37,6 +37,10 @@ export default function AgentDetailPanel({
   const [noteFor, setNoteFor] = useState<string | null>(null);
   const [noteText, setNoteText] = useState('');
   const [decisionError, setDecisionError] = useState<string | null>(null);
+  const [instructions, setInstructions] = useState<InstructionDto[]>([]);
+  const [commandText, setCommandText] = useState('');
+  const [sendingCommand, setSendingCommand] = useState(false);
+  const [commandError, setCommandError] = useState<string | null>(null);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
   const panelRef = useRef<HTMLElement | null>(null);
@@ -59,31 +63,33 @@ export default function AgentDetailPanel({
     let cancelled = false;
     setLoading(true);
     setErrorMsg(null);
-    getAgentOverview(workspaceId, agentId)
-      .then((result) => {
-        if (!cancelled) setData(result.data);
-      })
-      .catch((error) => {
-        if (!cancelled) setErrorMsg(mapManageError(error));
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
+    const load = (first: boolean) =>
+      Promise.all([
+        getAgentOverview(workspaceId, agentId),
+        listDecisions(workspaceId, agentId).catch(() => null),
+        listInstructions(workspaceId, agentId).catch(() => null),
+      ])
+        .then(([result, decisionResult, instructionResult]) => {
+          if (cancelled) return;
+          setData(result.data);
+          if (decisionResult) setDecisions(decisionResult.data);
+          if (instructionResult) setInstructions(instructionResult.data);
+          setErrorMsg(null);
+        })
+        .catch((error) => {
+          if (!cancelled && first) setErrorMsg(mapManageError(error));
+        })
+        .finally(() => {
+          if (!cancelled && first) setLoading(false);
+        });
+    void load(true);
+    // Segarkan pelan-pelan supaya status dan laporan baru dari agen ikut muncul tanpa menutup panel.
+    const timer = window.setInterval(() => {
+      if (!document.hidden) void load(false);
+    }, 8000);
     return () => {
       cancelled = true;
-    };
-  }, [workspaceId, agentId, realAgent]);
-
-  useEffect(() => {
-    if (!realAgent) return undefined;
-    let cancelled = false;
-    listDecisions(workspaceId, agentId)
-      .then((result) => {
-        if (!cancelled) setDecisions(result.data);
-      })
-      .catch(() => undefined);
-    return () => {
-      cancelled = true;
+      window.clearInterval(timer);
     };
   }, [workspaceId, agentId, realAgent]);
 
@@ -104,6 +110,32 @@ export default function AgentDetailPanel({
       );
     } finally {
       setBusyItem(null);
+    }
+  };
+
+  const sendCommand = async () => {
+    const text = commandText.trim();
+    if (!text) {
+      setCommandError('Tulis perintahnya dulu.');
+      return;
+    }
+    if (text.length > 2000) {
+      setCommandError('Perintah maksimal 2000 karakter.');
+      return;
+    }
+    setSendingCommand(true);
+    setCommandError(null);
+    try {
+      const result = await createInstruction(workspaceId, agentId, { text });
+      setInstructions((current) => [result.data, ...current]);
+      setCommandText('');
+    } catch (error) {
+      const status = (error as { status?: unknown } | null)?.status;
+      setCommandError(
+        status === 403 ? 'Peran Anda hanya bisa melihat, tidak bisa mengirim perintah.' : mapManageError(error),
+      );
+    } finally {
+      setSendingCommand(false);
     }
   };
 
@@ -152,6 +184,38 @@ export default function AgentDetailPanel({
               <p>{data.agent.description}</p>
             </section>
           )}
+
+          <section>
+            <h3>Beri perintah</h3>
+            <div className="kd-note-form">
+              <textarea
+                value={commandText}
+                maxLength={2000}
+                rows={3}
+                placeholder="Contoh: Buat ringkasan laporan minggu ini."
+                aria-label="Perintah untuk agen"
+                onChange={(event) => setCommandText(event.target.value)}
+              />
+              <button type="button" className="kd-btn kd-btn-ok" disabled={sendingCommand} onClick={() => void sendCommand()}>
+                {sendingCommand ? 'Mengirim…' : 'Kirim perintah'}
+              </button>
+            </div>
+            {commandError && <p className="kd-error" role="alert">{commandError}</p>}
+            {instructions.length > 0 && (
+              <ul className="kd-acts kd-commands">
+                {instructions.slice(0, 3).map((item) => (
+                  <li key={item.id}>
+                    <span className="kd-dot kd-dot-wait" aria-hidden="true" />
+                    <div>
+                      <b>{clipText(item.text, 120)}</b>
+                      <small>Terkirim · {formatAgo(item.createdAt)}</small>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <p className="kd-hint">Perintah disimpan di TIMNORA. Agen mengambilnya lewat token koneksinya.</p>
+          </section>
 
           <section>
             <h3>Laporan terbaru</h3>

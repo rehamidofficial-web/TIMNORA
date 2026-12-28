@@ -108,6 +108,19 @@ export class ConnectionsService {
     });
   }
 
+  async remove(workspaceId: string, agentId: string, connectionId: string) {
+    await this.assertAgentInWorkspace(workspaceId, agentId);
+    const existing = await this.prisma.agentConnection.findFirst({
+      where: { id: connectionId, agentId },
+      select: { id: true },
+    });
+    if (!existing) {
+      throw new NotFoundException('Koneksi tidak ditemukan');
+    }
+    // Riwayat aktivitas tetap ada (connectionId menjadi kosong), token langsung tidak berlaku.
+    await this.prisma.agentConnection.delete({ where: { id: connectionId } });
+  }
+
   async rotate(workspaceId: string, agentId: string, connectionId: string) {
     await this.assertAgentInWorkspace(workspaceId, agentId);
 

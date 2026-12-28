@@ -320,3 +320,18 @@
 
 .dash-btn-delete { color: #a12121; border-color: #efc9c9; }
 .dash-btn-delete:hover:not(:disabled) { background: #fde8e8; }
+
+.dash-conn-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.dash-conn-list li { flex-wrap: wrap; }
+.dash-conn-actions .dash-btn { min-height: 32px; padding: 0 12px; font-size: 12px; }
+
+/* ---------- Menu titik tiga ---------- */
+.dash-menu { position: relative; flex: none; }
+.dash-menu-btn { display: grid; place-items: center; width: 32px; height: 32px; border: 0; border-radius: 50%; background: transparent; color: var(--d-muted); font-size: 20px; line-height: 1; cursor: pointer; }
+.dash-menu-btn:hover, .dash-menu-btn[aria-expanded='true'] { background: #eceff0; color: #17262b; }
+.dash-menu-list { position: absolute; right: 0; top: 36px; z-index: 30; min-width: 150px; margin: 0; padding: 6px; list-style: none; border: 1px solid var(--d-line); border-radius: 12px; background: #fff; box-shadow: 0 12px 28px rgba(15, 40, 45, 0.16); }
+.dash-menu-list button { display: block; width: 100%; padding: 9px 12px; border: 0; border-radius: 8px; background: transparent; color: #17262b; font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+.dash-menu-list button:hover { background: #f1f5f5; }
+.dash-menu-list button.is-danger { color: #a12121; }
+.dash-menu-list button.is-danger:hover { background: #fde8e8; }
+.dash-room-edit { flex: 1; min-width: 0; min-height: 36px; padding: 0 12px; border: 1px solid var(--d-line); border-radius: 10px; font: inherit; }

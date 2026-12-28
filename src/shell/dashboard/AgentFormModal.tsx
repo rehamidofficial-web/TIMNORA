@@ -120,17 +120,17 @@ export default function AgentFormModal({
           <small>Di kantor 3D, hanya {ROLE_LABEL_MAX} huruf pertama peran yang tampil.</small>
         </div>
         <div className="dash-field">
-          <label htmlFor="agent-description">Tugas (opsional)</label>
+          <label htmlFor="agent-description">Instruksi agen / prompt (opsional)</label>
           <textarea
             id="agent-description"
             rows={3}
             maxLength={DESCRIPTION_MAX}
             value={description}
             onChange={(event) => setDescription(event.target.value)}
-            placeholder="Tulis tugas atau catatan singkat untuk agen ini"
+            placeholder="Contoh: Kamu analis keuangan. Jawab singkat dalam bahasa Indonesia."
             disabled={saving}
           />
-          <small>Ini hanya catatan untuk Anda dan tim, supaya ingat agen ini untuk apa. Agen tidak membacanya.</small>
+          <small>Instruksi tetap untuk agen ini. Agen bisa membacanya lewat token koneksinya (alamat agent-profile, lihat menu Panduan).</small>
         </div>
         <div className="dash-row">
           {!editing && (

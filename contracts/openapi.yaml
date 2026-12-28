@@ -792,6 +792,16 @@ paths:
         '401': { description: Token tidak valid atau tidak ditemukan }
         '403': { description: Hanya OWNER atau ADMIN yang dapat melihat koneksi }
         '404': { description: Workspace atau agen tidak ditemukan }
+  /workspaces/{workspaceId}/agents/{agentId}/connections/{connectionId}:
+    delete:
+      summary: Menghapus koneksi (OWNER, ADMIN). Token langsung tidak berlaku, riwayat aktivitas tetap ada.
+      parameters:
+        - { name: workspaceId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: agentId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: connectionId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '204': { description: Koneksi dihapus }
+        '404': { description: Koneksi tidak ditemukan }
   /workspaces/{workspaceId}/agents/{agentId}/connections/{connectionId}/revoke:
     post:
       summary: Mencabut koneksi webhook secara idempotent
@@ -1014,6 +1024,49 @@ paths:
         '400': { description: Data tidak valid }
         '403': { description: Peran tidak boleh memberi keputusan (VIEWER) }
         '404': { description: Agent tidak ditemukan }
+  /workspaces/{workspaceId}/agents/{agentId}/instructions:
+    parameters:
+      - { name: workspaceId, in: path, required: true, schema: { type: string, format: uuid } }
+      - { name: agentId, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      summary: Daftar perintah yang pernah dikirim pengguna ke agen (terbaru dulu, maks 30)
+      responses:
+        '200': { description: Daftar perintah }
+    post:
+      summary: Mengirim perintah (prompt) ke agen (OWNER, ADMIN, MEMBER)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [text]
+              properties:
+                text: { type: string, maxLength: 2000 }
+      responses:
+        '201': { description: Perintah tersimpan, menunggu diambil agen }
+        '403': { description: Peran tidak boleh mengirim perintah (VIEWER) }
+        '404': { description: Agent tidak ditemukan }
+  /webhooks/agent-instructions:
+    get:
+      summary: Agen mengambil perintah baru dari pengguna
+      description: Autentikasi dan cara memakai `after` sama dengan /webhooks/agent-decisions.
+      security:
+        - webhookBearerAuth: []
+      parameters:
+        - { name: after, in: query, required: false, schema: { type: string, format: uuid } }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+      responses:
+        '200': { description: "{ instructions: [{ instruction_id, text, created_at }], next_after }" }
+        '401': { description: Token koneksi tidak valid }
+  /webhooks/agent-profile:
+    get:
+      summary: Agen membaca profilnya sendiri (nama, peran, instruksi tetap dari kolom Tugas)
+      security:
+        - webhookBearerAuth: []
+      responses:
+        '200': { description: "{ agent_id, name, role, instructions }" }
+        '401': { description: Token koneksi tidak valid }
   /webhooks/agent-decisions:
     get:
       summary: Agen mengambil keputusan yang sudah diberikan pengguna

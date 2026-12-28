@@ -159,4 +159,13 @@ test('validateDecisionNote dan alamat pengambilan keputusan', () => {
   assert.ok(view.decisionsCurlExample('http://x/agent-decisions').includes('Bearer TOKEN_KONEKSI_ANDA'));
 });
 
+test('agentConnectPrompt memuat semua alamat agen dan tidak membocorkan token', () => {
+  const text = view.agentConnectPrompt('/api/v1', 'http://localhost:5173');
+  for (const part of ['agent-events', 'agent-profile', 'agent-instructions', 'agent-decisions', 'TOKEN_KONEKSI_ANDA']) {
+    assert.ok(text.includes(part), part);
+  }
+  assert.ok(text.includes('http://localhost:5173/api/v1/webhooks/agent-profile'));
+  assert.ok(!/tmn_[A-Za-z0-9]/.test(text));
+});
+
 console.log(`${passed} tes pemilihan layar lulus`);

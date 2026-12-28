@@ -4,6 +4,7 @@ import { createAgent, deleteAgent, updateAgent } from '../../api';
 import AgentFormModal, { type AgentFormValues } from './AgentFormModal';
 import ConnectionsModal from './ConnectionsModal';
 import Modal from './Modal';
+import RowMenu from './RowMenu';
 import {
   avatarHue,
   formatLastSeen,
@@ -150,25 +151,22 @@ export default function AgentsPage({
                   <p>{agent.role}</p>
                 </div>
                 <span className={`dash-chip dash-chip-${statusTone(agent.status)}`}>{statusLabel(agent.status)}</span>
+                {canManage && (
+                  <RowMenu
+                    label={`Menu untuk ${agent.name}`}
+                    items={[
+                      { label: 'Ubah', onSelect: () => setFormAgent(agent) },
+                      { label: 'Koneksi', onSelect: () => setConnAgent(agent) },
+                      { label: 'Hapus', danger: true, onSelect: () => { setDeleteError(null); setDeleteTarget(agent); } },
+                    ]}
+                  />
+                )}
               </div>
               {agent.description && <p className="dash-agent-desc">{agent.description}</p>}
               <p className="dash-agent-meta">
                 {offices.length > 1 && officeName(agent.officeId) ? `${officeName(agent.officeId)} · ` : ''}
                 {formatLastSeen(agent.lastSeenAt)}
               </p>
-              {canManage && (
-                <div className="dash-agent-actions">
-                  <button type="button" className="dash-btn dash-btn-soft" onClick={() => setConnAgent(agent)}>Koneksi</button>
-                  <button type="button" className="dash-btn dash-btn-ghost" onClick={() => setFormAgent(agent)}>Ubah</button>
-                  <button
-                    type="button"
-                    className="dash-btn dash-btn-danger-ghost"
-                    onClick={() => { setDeleteError(null); setDeleteTarget(agent); }}
-                  >
-                    Hapus
-                  </button>
-                </div>
-              )}
             </li>
           ))}
         </ul>

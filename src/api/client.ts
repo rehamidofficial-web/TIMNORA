@@ -8,6 +8,7 @@ import type {
   CreatedAgentConnectionDto,
   DecisionDto,
   DecisionValue,
+  InstructionDto,
   OfficeDto,
   OfficeRoomDto,
 } from '../../contracts/domain';
@@ -677,6 +678,70 @@ export async function createDecision(
     () =>
       requestJson<DecisionDto>(
         `/workspaces/${workspaceId}/agents/${agentId}/decisions`,
+        reqOpts('POST', input, opts),
+      ),
+    connectionsNeedServer,
+  );
+}
+
+export async function deleteConnection(
+  workspaceId: string,
+  agentId: string,
+  connectionId: string,
+  opts?: ClientCallOptions,
+): Promise<ApiResult<void>> {
+  return writeWithoutFallback(
+    () =>
+      requestJson<void>(
+        `/workspaces/${workspaceId}/agents/${agentId}/connections/${connectionId}`,
+        reqOpts('DELETE', undefined, opts),
+      ),
+    connectionsNeedServer,
+  );
+}
+
+/** Membuat token baru untuk koneksi yang sama. Token lama langsung tidak berlaku. */
+export async function rotateConnection(
+  workspaceId: string,
+  agentId: string,
+  connectionId: string,
+  opts?: ClientCallOptions,
+): Promise<ApiResult<CreatedAgentConnectionDto>> {
+  return writeWithoutFallback(
+    () =>
+      requestJson<CreatedAgentConnectionDto>(
+        `/workspaces/${workspaceId}/agents/${agentId}/connections/${connectionId}/rotate`,
+        reqOpts('POST', {}, opts),
+      ),
+    connectionsNeedServer,
+  );
+}
+
+export async function listInstructions(
+  workspaceId: string,
+  agentId: string,
+  opts?: ClientCallOptions,
+): Promise<ApiResult<InstructionDto[]>> {
+  return writeWithoutFallback(
+    () =>
+      requestJson<InstructionDto[]>(
+        `/workspaces/${workspaceId}/agents/${agentId}/instructions`,
+        reqOpts('GET', undefined, opts),
+      ),
+    connectionsNeedServer,
+  );
+}
+
+export async function createInstruction(
+  workspaceId: string,
+  agentId: string,
+  input: { text: string },
+  opts?: ClientCallOptions,
+): Promise<ApiResult<InstructionDto>> {
+  return writeWithoutFallback(
+    () =>
+      requestJson<InstructionDto>(
+        `/workspaces/${workspaceId}/agents/${agentId}/instructions`,
         reqOpts('POST', input, opts),
       ),
     connectionsNeedServer,

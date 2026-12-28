@@ -32,7 +32,7 @@ const ORDER: Record<string, number> = {
  */
 export function buildBoardRows(agents: readonly LiveAgent[], activities: readonly BoardActivity[]): BoardRow[] {
   const newestFirst = [...activities]
-    .filter((activity) => activity.type !== 'decision')
+    .filter((activity) => activity.type !== 'decision' && activity.type !== 'instruction')
     .sort((a, b) => Date.parse(b.occurredAt) - Date.parse(a.occurredAt));
   const rows = agents.map((agent): BoardRow => {
     const latest = newestFirst.find((activity) => activity.agentId === agent.id) ?? null;
