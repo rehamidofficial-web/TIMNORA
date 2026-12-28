@@ -105,6 +105,14 @@ Alamat untuk agen (semuanya memakai header `Authorization: Bearer TOKEN`):
 
 Spesifikasi lengkap ada di `contracts/openapi.yaml`.
 
+## Membuat demo
+
+Untuk memperlihatkan TIMNORA ke orang lain tanpa membuka akun Anda:
+
+1. Buat satu akun khusus demo (daftar seperti biasa), lalu di **Pengaturan > Anggota** tambahkan email itu dengan peran **Hanya lihat**.
+2. Isi `VITE_DEMO_EMAIL`, `VITE_DEMO_PASSWORD`, `VITE_DEMO_WORKSPACE_ID`, dan `VITE_DEMO_OFFICE_ID` (lihat `.env.example`). Tombol **Lihat demo kantor** di halaman masuk lalu membuka kantor Anda dalam mode hanya lihat. Tanpa isian itu, tombolnya membuka demo simulasi.
+3. Gerakkan agen demo: `scripts/agen-simulasi` (tanpa AI, gratis) atau `scripts/agen-gemini` (AI sungguhan).
+
 ## Memasang secara online
 
 Bagian web (frontend) dan server (backend) dipasang terpisah:

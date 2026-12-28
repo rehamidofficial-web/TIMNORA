@@ -23,6 +23,15 @@ const view = (
   })
 ).module;
 
+const demoCfg = (
+  await runnerImport(path.join(root, 'src/shell/demoConfig.ts'), {
+    root,
+    configFile: false,
+    cacheDir: path.join(os.tmpdir(), 'timnora-screen-test'),
+    logLevel: 'error',
+  })
+).module;
+
 let passed = 0;
 function test(name, fn) {
   fn();
@@ -166,6 +175,24 @@ test('agentConnectPrompt memuat semua alamat agen dan tidak membocorkan token', 
   }
   assert.ok(text.includes('http://localhost:5173/api/v1/webhooks/agent-profile'));
   assert.ok(!/tmn_[A-Za-z0-9]/.test(text));
+});
+
+test('readDemoConfig butuh email, password, dan dua UUID yang benar', () => {
+  const ws = '31a456f9-8cf3-429f-b7c3-9638a9b6bcd6';
+  const office = 'a00f5f81-b0f5-44da-8022-cf49359bfbb6';
+  assert.equal(demoCfg.readDemoConfig({}), null);
+  assert.equal(
+    demoCfg.readDemoConfig({ VITE_DEMO_EMAIL: 'a@b.id', VITE_DEMO_PASSWORD: 'x', VITE_DEMO_WORKSPACE_ID: 'salah', VITE_DEMO_OFFICE_ID: office }),
+    null,
+  );
+  const cfg = demoCfg.readDemoConfig({
+    VITE_DEMO_EMAIL: 'a@b.id',
+    VITE_DEMO_PASSWORD: 'x',
+    VITE_DEMO_WORKSPACE_ID: ws,
+    VITE_DEMO_OFFICE_ID: office,
+  });
+  assert.ok(cfg);
+  assert.equal(demoCfg.demoLiveUrl(cfg), `/?live=1&workspace=${ws}&office=${office}`);
 });
 
 console.log(`${passed} tes pemilihan layar lulus`);

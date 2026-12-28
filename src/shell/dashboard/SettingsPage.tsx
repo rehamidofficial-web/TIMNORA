@@ -1,5 +1,6 @@
 import { useRef, useState, type FormEvent } from 'react';
 import { updateWorkspace, type AuthUserDto, type WorkspaceDto } from '../../api';
+import MembersSection from './MembersSection';
 import { mapManageError, validateName } from './agentView';
 
 const ROLE_LABEL: Record<string, string> = {
@@ -92,10 +93,18 @@ export default function SettingsPage({
         </form>
       </section>
 
+      <MembersSection
+        workspaceId={workspace.id}
+        currentUserEmail={user?.email ?? null}
+        canManage={canManage}
+        onFlash={onFlash}
+      />
+
       <section className="dash-card">
         <h2>Tentang TIMNORA</h2>
         <p className="dash-muted">
-          TIMNORA gratis dan nonkomersial.
+          TIMNORA gratis dan nonkomersial. Tampilan kantor 3D berasal dari template karya Maliki Saputra
+          (@malikisaputra), digunakan dengan izin dan dengan mencantumkan kredit.
         </p>
       </section>
     </>

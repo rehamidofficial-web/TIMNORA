@@ -9,6 +9,7 @@ import type {
   DecisionDto,
   DecisionValue,
   InstructionDto,
+  MemberDto,
   OfficeDto,
   OfficeRoomDto,
 } from '../../contracts/domain';
@@ -744,6 +745,35 @@ export async function createInstruction(
         `/workspaces/${workspaceId}/agents/${agentId}/instructions`,
         reqOpts('POST', input, opts),
       ),
+    connectionsNeedServer,
+  );
+}
+
+export async function listMembers(workspaceId: string, opts?: ClientCallOptions): Promise<ApiResult<MemberDto[]>> {
+  return writeWithoutFallback(
+    () => requestJson<MemberDto[]>(`/workspaces/${workspaceId}/members`, reqOpts('GET', undefined, opts)),
+    connectionsNeedServer,
+  );
+}
+
+export async function addMember(
+  workspaceId: string,
+  input: { email: string; role: 'ADMIN' | 'MEMBER' | 'VIEWER' },
+  opts?: ClientCallOptions,
+): Promise<ApiResult<MemberDto>> {
+  return writeWithoutFallback(
+    () => requestJson<MemberDto>(`/workspaces/${workspaceId}/members`, reqOpts('POST', input, opts)),
+    connectionsNeedServer,
+  );
+}
+
+export async function removeMember(
+  workspaceId: string,
+  userId: string,
+  opts?: ClientCallOptions,
+): Promise<ApiResult<void>> {
+  return writeWithoutFallback(
+    () => requestJson<void>(`/workspaces/${workspaceId}/members/${userId}`, reqOpts('DELETE', undefined, opts)),
     connectionsNeedServer,
   );
 }

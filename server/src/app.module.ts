@@ -5,6 +5,7 @@ import { AgentsModule } from './agents/agents.module.js';
 import { AuthModule } from './auth/auth.module.js';
 import { ConnectionsModule } from './connections/connections.module.js';
 import { DecisionsModule } from './decisions/decisions.module.js';
+import { MembersModule } from './members/members.module.js';
 import { HealthModule } from './health/health.module.js';
 import { OfficesModule } from './offices/offices.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
@@ -65,6 +66,7 @@ function validateEnv(config: Record<string, unknown>) {
     WebhooksModule,
     ActivitiesModule,
     DecisionsModule,
+    MembersModule,
     HealthModule,
   ],
 })

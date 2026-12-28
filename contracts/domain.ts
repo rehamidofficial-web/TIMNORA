@@ -140,6 +140,14 @@ export interface DecisionDto {
   decidedAt: string;
 }
 
+export interface MemberDto {
+  userId: string;
+  name: string;
+  email: string;
+  role: WorkspaceRole;
+  joinedAt: string;
+}
+
 export interface InstructionDto {
   id: string;
   agentId: string;

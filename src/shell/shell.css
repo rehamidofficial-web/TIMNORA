@@ -555,3 +555,20 @@
     transition: none;
   }
 }
+
+.shell-demo-link {
+  display: inline-block;
+  margin-top: 14px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--shell-muted);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.shell-demo-link:hover:not(:disabled) { color: var(--shell-accent); }
+.shell-demo-link:disabled { opacity: 0.6; cursor: wait; }

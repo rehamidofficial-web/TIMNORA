@@ -1024,6 +1024,39 @@ paths:
         '400': { description: Data tidak valid }
         '403': { description: Peran tidak boleh memberi keputusan (VIEWER) }
         '404': { description: Agent tidak ditemukan }
+  /workspaces/{workspaceId}/members:
+    parameters:
+      - { name: workspaceId, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      summary: Daftar anggota workspace
+      responses:
+        '200': { description: Daftar anggota }
+    post:
+      summary: Menambahkan pengguna terdaftar sebagai anggota (OWNER, ADMIN)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, role]
+              properties:
+                email: { type: string, format: email }
+                role: { type: string, enum: [ADMIN, MEMBER, VIEWER] }
+      responses:
+        '201': { description: Anggota ditambahkan }
+        '404': { description: Email belum terdaftar }
+        '409': { description: Sudah menjadi anggota }
+  /workspaces/{workspaceId}/members/{userId}:
+    delete:
+      summary: Mengeluarkan anggota (OWNER, ADMIN). Pemilik dan diri sendiri tidak bisa dikeluarkan.
+      parameters:
+        - { name: workspaceId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: userId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '204': { description: Anggota dikeluarkan }
+        '403': { description: Tidak boleh }
+        '404': { description: Anggota tidak ditemukan }
   /workspaces/{workspaceId}/agents/{agentId}/instructions:
     parameters:
       - { name: workspaceId, in: path, required: true, schema: { type: string, format: uuid } }

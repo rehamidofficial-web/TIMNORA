@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { login, register } from '../api';
+import { demoLiveUrl, readDemoConfig } from './demoConfig';
 import {
   isAuthMockActive,
   mapAuthError,
@@ -27,6 +28,24 @@ export default function LoginScreen({
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const submittingRef = useRef(false);
+  const demo = readDemoConfig(import.meta.env as Record<string, unknown>);
+
+  // Demo live: masuk otomatis dengan akun demo (hanya lihat), lalu buka kantor demo.
+  // Tanpa pengaturan demo, tombol ini membuka demo simulasi (?demo=1) yang tidak butuh server.
+  const openDemo = async () => {
+    if (!demo || submittingRef.current) return;
+    submittingRef.current = true;
+    setSubmitting(true);
+    setErrorMsg(null);
+    try {
+      await login({ email: demo.email, password: demo.password });
+      window.location.assign(demoLiveUrl(demo));
+    } catch (error) {
+      setErrorMsg(mapAuthError(error));
+      submittingRef.current = false;
+      setSubmitting(false);
+    }
+  };
 
   useEffect(() => {
     setErrorMsg(null);
@@ -159,6 +178,13 @@ export default function LoginScreen({
       </form>
       {errorMsg && (
         <p className="shell-error" role="alert" aria-live="polite">{errorMsg}</p>
+      )}
+      {demo ? (
+        <button className="shell-demo-link" type="button" onClick={() => void openDemo()} disabled={submitting}>
+          Lihat demo kantor
+        </button>
+      ) : (
+        <a className="shell-demo-link" href="?demo=1">Lihat demo kantor</a>
       )}
     </section>
   );
