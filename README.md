@@ -1,11 +1,10 @@
-<!-- kredit-maliki: Template oleh Maliki Saputra (@malikisaputra) — https://malikisaputra.biz.id. Lisensi Nonkomersial Maliki Studio: wajib kredit, dilarang dijual (lihat LICENSE). -->
 # TIMNORA
 
 TIMNORA adalah **kantor virtual 3D untuk memantau agen AI**. Tiap agen duduk di mejanya, dan Anda bisa melihat siapa yang sedang bekerja, menunggu, selesai, atau bermasalah. Dari panel agen Anda bisa memberi keputusan (Setuju, Tolak, Catatan) dan mengirim perintah.
 
 **TIMNORA tidak menjalankan AI.** Agen AI-nya disediakan oleh pengguna sendiri (Gemini, Claude, GPT, skrip buatan sendiri, apa saja). Agen cukup memanggil alamat web TIMNORA untuk melapor dan membaca keputusan serta perintah dari Anda. TIMNORA menyediakan kantor, akun, dan fitur-fiturnya.
 
-Gratis dan **nonkomersial** (lihat bagian Lisensi dan kredit).
+Gratis dan **nonkomersial**.
 
 ## Cara kerja singkat
 
@@ -145,13 +144,4 @@ npm run build
 
 ## Mengubah tampilan kantor 3D
 
-Tata letak, warna, dan jadwal kantor ada di `src/config.ts`. Tampilan 3D berasal dari template di bawah ini.
-
-## Lisensi dan kredit
-
-Tampilan kantor 3D dibuat di atas template **Kantor AI 3D** karya **Maliki Saputra** ([@malikisaputra](https://malikisaputra.biz.id)), dengan izin dan dengan syarat:
-
-- **Kredit wajib tetap tampil.** Tulisan "Template oleh @malikisaputra" di layar tidak boleh dihapus.
-- **Dilarang dijual.** Proyek ini bersifat nonkomersial.
-
-Syarat lengkapnya ada di berkas [LICENSE](./LICENSE) (Lisensi Nonkomersial Maliki Studio). Jika Anda membuat turunan dari proyek ini, syarat yang sama berlaku.
+Tata letak, warna, dan jadwal kantor ada di `src/config.ts`.

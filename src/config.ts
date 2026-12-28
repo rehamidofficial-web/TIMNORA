@@ -7,9 +7,9 @@ import laporanAgen from './laporan.json';
 import type { GayaId } from './gaya/daftar';
 
 export const KANTOR = {
-  nama: 'Kantor AI',
+  nama: 'TIMNORA',
   /** Baris kecil di bawah nama (mis. nama perusahaan). */
-  subjudul: 'Perusahaan Contoh',
+  subjudul: 'Kantor Virtual AI',
 };
 
 /**

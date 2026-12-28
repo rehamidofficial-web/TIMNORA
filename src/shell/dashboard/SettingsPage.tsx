@@ -103,8 +103,7 @@ export default function SettingsPage({
       <section className="dash-card">
         <h2>Tentang TIMNORA</h2>
         <p className="dash-muted">
-          TIMNORA gratis dan nonkomersial. Tampilan kantor 3D berasal dari template karya Maliki Saputra
-          (@malikisaputra), digunakan dengan izin dan dengan mencantumkan kredit.
+          TIMNORA gratis dan nonkomersial.
         </p>
       </section>
     </>
