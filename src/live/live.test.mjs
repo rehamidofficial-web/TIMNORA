@@ -5,6 +5,14 @@ import { fileURLToPath } from 'node:url';
 import { runnerImport } from 'vite';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const board = (
+  await runnerImport(path.join(root, 'src/live/board.ts'), {
+    root,
+    configFile: false,
+    cacheDir: path.join(os.tmpdir(), 'timnora-live-test'),
+    logLevel: 'error',
+  })
+).module;
 const live = (
   await runnerImport(path.join(root, 'src/live/live.ts'), {
     root,
@@ -217,6 +225,49 @@ await test('tidak ada token atau header Authorization dalam keluaran teks adapte
   ]));
   assert.equal(output.includes('secret-jwt-token'), false);
   assert.equal(output.includes('Authorization'), false);
+});
+
+await test('meja tanpa agen diberi nama Meja kosong, bukan nama template', async () => {
+  const adapted = live.adaptLiveDesks(templateDesks, [{ id: '1', name: 'Raka', role: 'Tender', status: 'WORKING' }]);
+  assert.equal(adapted.desks[0].agen.nama, 'Raka');
+  assert.equal(adapted.desks[1].agen.nama, 'Meja kosong');
+  assert.equal(adapted.desks[1].doing.activity, 'pulang');
+});
+
+await test('baris Mission Board: urut dari yang perlu perhatian, judul dari aktivitas terbaru', async () => {
+  const agents = [
+    { id: 'a', name: 'Raka', role: 'Tender', status: 'WORKING', roomId: null, lastSeenAt: null },
+    { id: 'b', name: 'Sekar', role: 'Sales', status: 'WAITING', roomId: null, lastSeenAt: null },
+    { id: 'c', name: 'Riska', role: 'Keuangan', status: 'ERROR', roomId: null, lastSeenAt: null },
+    { id: 'd', name: 'Lita', role: 'Desain', status: 'IDLE', roomId: null, lastSeenAt: '2026-12-23T01:00:00Z' },
+  ];
+  const activities = [
+    { agentId: 'a', title: 'Riset lama', status: 'COMPLETED', occurredAt: '2026-12-23T08:00:00Z' },
+    { agentId: 'a', title: 'Riset tren pasar', status: 'RUNNING', occurredAt: '2026-12-23T09:00:00Z' },
+    { agentId: 'd', title: 'Materi visual <b>', status: 'COMPLETED', occurredAt: '2026-12-23T02:00:00Z' },
+  ];
+  const rows = board.buildBoardRows(agents, activities);
+  assert.deepEqual(rows.map((r) => r.name), ['Riska', 'Sekar', 'Raka', 'Lita']);
+  assert.equal(rows[2].headline, 'Riset tren pasar');
+  assert.equal(rows[0].headline, 'Keuangan');
+  assert.equal(rows[3].headline, 'Selesai: Materi visual b');
+  assert.equal(rows[3].headline.includes('<'), false);
+});
+
+await test('baris Mission Board: tanpa laporan dan masukan rusak tidak membuat galat', async () => {
+  assert.deepEqual(board.buildBoardRows([], []), []);
+  const rows = board.buildBoardRows([{ id: 'z', name: '', role: '', status: 'IDLE', roomId: null, lastSeenAt: null }], []);
+  assert.equal(rows[0].name, 'Agen');
+  assert.equal(rows[0].headline, 'Belum ada laporan');
+});
+
+await test('Mission Board tidak memakai keputusan pengguna sebagai judul', async () => {
+  const agents = [{ id: 'a', name: 'Raka', role: 'Dev', status: 'WAITING', roomId: null, lastSeenAt: null }];
+  const rows = board.buildBoardRows(agents, [
+    { agentId: 'a', title: 'Menunggu persetujuan', status: 'WAITING', occurredAt: '2026-12-24T01:00:00Z' },
+    { agentId: 'a', title: 'Disetujui: x', status: 'COMPLETED', type: 'decision', occurredAt: '2026-12-24T02:00:00Z' },
+  ]);
+  assert.equal(rows[0].headline, 'Menunggu persetujuan');
 });
 
 console.log(`${passed} tes live adapter/polling lulus`);

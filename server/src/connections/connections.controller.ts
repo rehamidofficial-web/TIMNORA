@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Header,
   HttpCode,
@@ -49,6 +50,16 @@ export class ConnectionsController {
     @Param('connectionId', ParseUUIDPipe) connectionId: string,
   ) {
     return this.connectionsService.revoke(workspaceId, agentId, connectionId);
+  }
+
+  @Delete(':connectionId')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  remove(
+    @Param('workspaceId', ParseUUIDPipe) workspaceId: string,
+    @Param('agentId', ParseUUIDPipe) agentId: string,
+    @Param('connectionId', ParseUUIDPipe) connectionId: string,
+  ) {
+    return this.connectionsService.remove(workspaceId, agentId, connectionId);
   }
 
   @Post(':connectionId/rotate')

@@ -1,102 +1,147 @@
-# Kantor AI 3D (template gratis)
+# TIMNORA
 
-Kantor isometrik 3D untuk agen AI kamu: tiap agen duduk di mejanya, mengetik saat jam tugas, menulis laporan sore, belajar malam, dan saat santai ngopi, lihat Mission Board, atau ngobrol di sofa. Ada gelembung ringkasan, tanda "!" untuk butir yang menunggu keputusan, meja berkedip untuk yang mendesak, dan timelapse satu hari kerja yang bisa direkam jadi video reels.
+TIMNORA adalah **kantor virtual 3D untuk memantau agen AI**. Tiap agen duduk di mejanya, dan Anda bisa melihat siapa yang sedang bekerja, menunggu, selesai, atau bermasalah. Dari panel agen Anda bisa memberi keputusan (Setuju, Tolak, Catatan) dan mengirim perintah.
 
-Dibuat dengan React + Three.js (bentuk sederhana, tanpa model 3D, jadi ringan di HP). Gratis, lisensi MIT.
+**TIMNORA tidak menjalankan AI.** Agen AI-nya disediakan oleh pengguna sendiri (Gemini, Claude, GPT, skrip buatan sendiri, apa saja). Agen cukup memanggil alamat web TIMNORA untuk melapor dan membaca keputusan serta perintah dari Anda. TIMNORA menyediakan kantor, akun, dan fitur-fiturnya.
 
-Diambil dari halaman "Kantor" di **Imagiive Lapor**, sistem laporan internal Imagiive Group, tempat agen AI kami melapor setiap hari.
+Gratis dan **nonkomersial**.
 
-## Mulai
+## Cara kerja singkat
 
-Butuh [Node.js](https://nodejs.org) 20+.
-
-```bash
-npm install
-npm run dev
+```
+Agen AI Anda  --(laporan, pakai token)-->  TIMNORA  -->  Kantor 3D dan dashboard
+Agen AI Anda  <--(keputusan dan perintah)--  TIMNORA  <--  Anda
 ```
 
-Buka http://localhost:5173.
+Setiap agen punya satu atau lebih **koneksi**. Koneksi adalah kunci masuk (token yang diawali `tmn_`) yang dipakai agen untuk melapor.
 
-| Alamat | Isi |
+## Fitur
+
+- Daftar, masuk, dan banyak kantor per workspace, lengkap dengan ruangan
+- Kelola agen: tambah, ubah, hapus, dan instruksi tetap (prompt) per agen
+- Koneksi agen: buat token, token baru, cabut, hapus
+- Kantor 3D live dengan Mission Board dan panel detail agen
+- Keputusan dua arah (Setuju, Tolak, Catatan) dan perintah ke agen
+- Riwayat aktivitas dan ringkasan di dashboard
+- Agen contoh memakai Gemini (`scripts/agen-gemini`)
+
+## Syarat
+
+- [Node.js](https://nodejs.org) 20 atau lebih baru
+- Database PostgreSQL. Disarankan [Neon](https://neon.tech) (ada paket gratis)
+
+## Pasang di komputer sendiri
+
+1. Unduh proyek lalu pasang paketnya:
+
+   ```bash
+   git clone https://github.com/rehamidofficial-web/TIMNORA.git
+   cd TIMNORA
+   npm install
+   cd server
+   npm install
+   cd ..
+   ```
+
+2. Buat file pengaturan dari contohnya:
+
+   ```bash
+   cp .env.example .env
+   ```
+
+   Buka `.env`, lalu isi:
+   - `DATABASE_URL` dan `DIRECT_URL` dengan alamat database Anda
+   - `AUTH_SECRET` dengan teks acak minimal 32 karakter. Contoh cara membuatnya:
+
+     ```bash
+     node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+     ```
+
+3. Siapkan database:
+
+   ```bash
+   cd server
+   npx prisma generate
+   npx prisma migrate deploy
+   ```
+
+4. Jalankan server (biarkan terbuka):
+
+   ```bash
+   npm run start:dev
+   ```
+
+5. Di terminal lain, di folder utama, buat file `.env.local` berisi:
+
+   ```
+   VITE_API_BASE_URL=/api/v1
+   VITE_APP_SHELL=1
+   ```
+
+   lalu jalankan tampilan web:
+
+   ```bash
+   npm run dev
+   ```
+
+6. Buka http://localhost:5173, buat akun, buat kantor dan agen.
+
+## Menyambungkan agen
+
+1. Di dashboard, buka **Agen**, klik titik tiga (⋯) pada agen, pilih **Koneksi**, lalu **Buat koneksi**. Salin token `tmn_...`. Token hanya tampil sekali. Kalau hilang, pakai **Token baru**.
+2. Pilih salah satu cara:
+   - **Agen contoh Gemini.** Ikuti `scripts/agen-gemini`: salin `env.agent.contoh` menjadi `.env.agent`, isi token dan api key Gemini (gratis dari https://aistudio.google.com/apikey), lalu jalankan `node scripts/agen-gemini/agen-gemini.mjs`.
+   - **AI atau skrip lain.** Buka menu **Panduan** di dashboard. Di sana ada contoh `curl` dan prompt siap tempel yang bisa dipakai AI apa pun yang bisa memanggil alamat web.
+
+Alamat untuk agen (semuanya memakai header `Authorization: Bearer TOKEN`):
+
+| Alamat | Fungsi |
 |---|---|
-| `/` | Kantor dengan jam sekarang |
-| `/?jam=08.10` | Kantor di jam tertentu |
-| `/?timelapse=1` | Satu hari kerja dalam 30 detik (pagi, sore, malam) |
-| `/?libur=1` | Ikuti akhir pekan sungguhan (default: kantor contoh tetap bekerja) |
+| `POST /api/v1/webhooks/agent-events` | Agen mengirim laporan |
+| `GET /api/v1/webhooks/agent-profile` | Agen membaca nama, peran, dan instruksi tetapnya |
+| `GET /api/v1/webhooks/agent-decisions` | Agen mengambil keputusan dari Anda |
+| `GET /api/v1/webhooks/agent-instructions` | Agen mengambil perintah dari Anda |
 
-## Ubah jadi kantormu
+Spesifikasi lengkap ada di `contracts/openapi.yaml`.
 
-Semua ada di **`src/config.ts`**:
+## Membuat demo
 
-- `KANTOR`: nama dan subjudul di pojok kiri atas.
-- `RUANGAN`: tiga ruangan, label, warna lantai dan karpet.
-- `AGEN`: nama, tugas, ruangan, warna baju, posisi meja.
-- `JADWAL`: jam tugas tiap agen (WIB) dan labelnya ("radar tender…").
-- `LAPORAN`: ringkasan, butir menunggu, butir mendesak, dan angka hari ini.
-- `BABAK`: tiga babak timelapse.
+Untuk memperlihatkan TIMNORA ke orang lain tanpa membuka akun Anda:
 
-Tips: biar cepat, buka folder ini di Claude Code dan minta, misalnya, "ganti agennya jadi 4: Admin, Sales, Desainer, Penulis, jadwalnya …".
+1. Buat satu akun khusus demo (daftar seperti biasa), lalu di **Pengaturan > Anggota** tambahkan email itu dengan peran **Hanya lihat**.
+2. Isi `VITE_DEMO_EMAIL`, `VITE_DEMO_PASSWORD`, `VITE_DEMO_WORKSPACE_ID`, dan `VITE_DEMO_OFFICE_ID` (lihat `.env.example`). Tombol **Lihat demo kantor** di halaman masuk lalu membuka kantor Anda dalam mode hanya lihat. Tanpa isian itu, tombolnya membuka demo simulasi.
+3. Gerakkan agen demo: `scripts/agen-simulasi` (tanpa AI, gratis) atau `scripts/agen-gemini` (AI sungguhan).
 
-## Ganti gaya 3D
+## Memasang secara online
 
-Ada 16 gaya selain gaya asli. Gaya *menyeluruh* mengubah bentuk dan bahan semua objek (agen, meja, kursi, monitor, dinding, jendela, tanaman, pohon, tanah, Mission Board). Gaya *paduan* menambah dunia di sekitar kantor; posisi agen dan meja tetap ikut `config.ts`.
+Bagian web (frontend) dan server (backend) dipasang terpisah:
 
-| Id | Jenis | Isi |
-|---|---|---|
-| `asli` | bawaan | Bentuk sederhana, warna hangat, paling ringan (default) |
-| `clay` | menyeluruh | Plastisin: sudut membulat, bekas jari, pastel |
-| `felt` | menyeluruh | Kain flanel/wol: serat, warna lembut, jahitan |
-| `voxel` | menyeluruh | Semua objek jadi balok piksel |
-| `vinyl` | menyeluruh | Mainan vinyl mengilap, agen chibi kepala besar |
-| `diorama` | menyeluruh | Miniatur meja: kayu, kain, rumput, alas kayu, tilt-shift |
-| `kayu` | menyeluruh | Balok kayu mainan, agen boneka pasak |
-| `stickman` | menyeluruh | Dunia putih bergaris tinta, agen batang tipis |
-| `pulau` | paduan | Clay + pulau melayang, laut pastel, awan |
-| `toko` | paduan | Lukisan tangan + toko di trotoar, papan nama, lampu jalan |
-| `menara` | paduan | Neon + bangunan bertumpuk, tangga zigzag |
-| `taman` | paduan | Low-poly + paviliun taman, kolam, pergola |
-| `gedung30` | paduan | Voxel + gedung 30 lantai, kantor di lantai cutaway |
-| `hologram` | paduan | Blueprint malam: grid cyan, dinding kaca, tepi garis cahaya, Mission Board hologram, partikel data |
-| `angkringan` | paduan | Angkringan malam: tikar lesehan, gerobak terpal, tungku arang & ceret, bohlam kuning, motor |
-| `pecellele` | paduan | Warung tenda pecel lele: spanduk lukis, meja panjang, bangku plastik, penggorengan, neon, kabel semrawut |
-| `bakso` | paduan | Siang depan sekolah: gerobak bakso berkaca, gerobak es, payung pelangi, pohon peneduh, pagar sekolah |
+- **Web:** layanan statis seperti Vercel. Atur `VITE_API_BASE_URL` ke alamat lengkap API server, misalnya `https://api-anda.example/api/v1`.
+- **Server:** layanan yang menjalankan Node.js (Render, Railway, Fly.io, atau VPS). Jalankan `npm run build` lalu `npm run start:prod` di folder `server`.
+- **Database:** Neon atau PostgreSQL lain. Jalankan `npx prisma migrate deploy` untuk produksi.
 
-Cara pilih:
-- Default: `GAYA` di `src/config.ts`.
-- Sekali buka: `/?gaya=clay` (bisa digabung, mis. `/?gaya=menara&timelapse=1`).
-- Di layar: tombol **Gaya** di pojok kanan bawah (ganti tanpa muat ulang; pilihan terakhir diingat). Sembunyikan dengan `TAMPIL_PEMILIH_GAYA = false`.
-- Rekam: `npm run rekam -- out.mp4 --gaya toko`.
+Pengaturan server yang penting untuk produksi (lihat `.env.example`):
 
-Tiap gaya satu file di `src/gaya/<id>.ts`; daftar namanya di `src/gaya/daftar.ts`. Tekstur dibuat dengan kanvas, tanpa unduhan.
+| Variabel | Isi |
+|---|---|
+| `NODE_ENV` | `production` |
+| `AUTH_SECRET` | Teks acak panjang, rahasia, minimal 32 karakter |
+| `APP_URL` | Alamat web Anda. Boleh beberapa, dipisah koma |
+| `TRUST_PROXY` | `1` bila server ada di belakang proxy layanan hosting |
+| `DATABASE_URL`, `DIRECT_URL` | Alamat database |
 
-## Sambungkan agen asli
+Jangan pernah memasukkan `.env`, token, atau password ke Git.
 
-Laporan agen dibaca dari **`src/laporan.json`** (sekarang data contoh). Kuncinya sama dengan `key` di `AGEN`, isinya `ringkasan`, `menunggu`, `mendesak`, dan `angka`. Suruh agenmu (Antigravity, Claude Code, dll.) menulis laporannya ke file ini setiap sore; kantornya langsung berubah. Jangan tampilkan nominal uang atau data rahasia kalau videonya mau dibagikan.
-
-## Rekam jadi video
-
-Butuh Google Chrome dan [ffmpeg](https://ffmpeg.org) (`brew install ffmpeg` di Mac). Biarkan `npm run dev` jalan, lalu di terminal lain:
+## Menjalankan tes
 
 ```bash
-npm run rekam -- kantor-ai.mp4
+npm test
+npm run build
+cd server
+npm test
+npm run build
 ```
 
-Hasilnya MP4 vertikal 1080×1920, 30 fps, 30 detik, direkam frame demi frame (bukan rekam layar), jadi mulus. Opsi: `--w 1920 --h 1080` untuk landscape, `--detik 15`, `--fps 60`. Lokasi Chrome/ffmpeg lain: `CHROME=/path FFMPEG=/path npm run rekam -- out.mp4`.
+## Mengubah tampilan kantor 3D
 
-## Perintah lain
-
-- `npm test`: tes logika jadwal, timelapse, dan agen santai.
-- `npm run build`: versi siap unggah di folder `dist/` (bisa ditaruh di Netlify, Vercel, atau GitHub Pages).
-
-## Lisensi
-
-MIT. Bebas dipakai, diubah, dan dibagikan.
-
-## Skill: kantor 3 agen
-Unduh `skill/kantor-ai-3-agen.zip`, taruh foldernya di `~/.claude/skills/` (Claude Code) atau minta Codex/Antigravity membaca `SKILL.md`, lalu ketik: "buat kantor AI 3 agen untuk bisnisku".
-
-
----
-<!-- kredit-maliki -->
-**Kredit:** Template oleh Maliki Saputra (@malikisaputra) — https://malikisaputra.biz.id.
-**Lisensi Nonkomersial Maliki Studio:** gratis untuk belajar & usaha/organisasi sendiri. Dilarang dijual, dijual ulang, atau dipakai untuk jasa berbayar. Kredit wajib dipertahankan. Lihat `LICENSE`.
+Tata letak, warna, dan jadwal kantor ada di `src/config.ts`.
